@@ -206,7 +206,7 @@ public class CdsStructuredList : CdsControl
             foreach (CdsStructuredListRow r in e.OldItems) r.Changed -= OnPartChanged;
         if (e.NewItems is not null)
             foreach (CdsStructuredListRow r in e.NewItems) r.Changed += OnPartChanged;
-        Rebuild();
+        if (!(e.Action is NotifyCollectionChangedAction.Add && TryAppend(e))) Rebuild();
         // XAML sets SelectedIndex before it adds the rows one by one: only a removal drops a selection out of range, and
         // the selected row is synced once it exists.
         if (e.Action is NotifyCollectionChangedAction.Add)
@@ -272,6 +272,8 @@ public class CdsStructuredList : CdsControl
         _visuals.Clear();
         _rules.Clear();
         _roving.Clear();
+        _built = null;
+        _closing = null;
 
         var selection = IsSelectable;
         var offset = selection ? 1 : 0;
@@ -314,99 +316,145 @@ public class CdsStructuredList : CdsControl
         }
 
         // Body rows: [background] [cells] [focus ring and hit target].
-        for (var r = 0; r < _rows.Count; r++)
-        {
-            _grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            var source = _rows[r];
-            var visual = new RowVisual();
-            _visuals.Add(visual);
+        for (var r = 0; r < _rows.Count; r++) AddBodyRow(r, row++, columnCount, span, offset, selection);
 
-            visual.Fill = new BoxView { InputTransparent = true };
-            AutomationProperties.SetIsInAccessibleTree(visual.Fill, false);
-            _grid.Add(visual.Fill, 0, row);
-            Grid.SetColumnSpan(visual.Fill, span);
-
-            var rule = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.Start, InputTransparent = true };
-            AutomationProperties.SetIsInAccessibleTree(rule, false);
-            _rules.Add(rule);
-            _grid.Add(rule, 0, row);
-            Grid.SetColumnSpan(rule, span);
-
-            var disabled = selection && !source.IsEnabled;
-            if (selection)
-            {
-                visual.Icon = new CdsIcon(CdsIconName.RadioButton, 16) { HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Start, InputTransparent = true };
-                var iconCell = new ContentView { Padding = CdsStructuredListModel.IconCellPadding(false, IsCondensed), InputTransparent = true, Content = visual.Icon };
-                visual.Icon.Margin = new Thickness(0, 2, 0, 0);
-                _grid.Add(iconCell, 0, row);
-            }
-
-            for (var c = 0; c < columnCount; c++)
-            {
-                var cell = c < source.Cells.Count ? source.Cells[c] : null;
-                var noWrap = IsNoWrap || (c < _columns.Count && _columns[c].IsNoWrap);
-                var padding = CdsStructuredListModel.CellPadding(false, IsCondensed, IsFlush && !selection, selection, c == 0);
-                View view;
-                if (cell is View custom)
-                {
-                    var wrapper = new ContentView { Padding = padding, Content = custom };
-                    _wrappers.Add(wrapper);
-                    view = wrapper;
-                }
-                else
-                {
-                    var label = new CdsText(cell?.ToString() ?? string.Empty, CdsTypeStyle.Body01, CdsTextTone.Secondary)
-                    {
-                        Padding = padding,
-                        LineBreakMode = noWrap ? LineBreakMode.NoWrap : LineBreakMode.WordWrap,
-                        InputTransparent = selection,
-                    };
-                    visual.Labels.Add(label);
-                    view = label;
-                }
-                if (selection) view.InputTransparent = true;
-                _grid.Add(view, c + offset, row);
-            }
-
-            if (selection)
-            {
-                var index = r;
-                var host = new Grid();
-                visual.Hit = new CdsHitTarget { Role = CdsAccessibilityRole.Radio, IsEnabled = !disabled };
-                SemanticProperties.SetDescription(visual.Hit, source.Label);
-                visual.Hit.Clicked += (_, _) => Select(index);
-                visual.Hit.Focused += (_, _) => { SetState(CdsInteractionState.Focused, true); CdsFocusTracker.SetFocused(this); RefreshVisuals(); };
-                visual.Hit.Unfocused += (_, _) => { SetState(CdsInteractionState.Focused | CdsInteractionState.FocusVisible, false); CdsFocusTracker.ClearFocused(this); RefreshVisuals(); };
-                host.Add(visual.Hit);
-                visual.Ring = new CdsFocusRingSlot(host);
-                var pointer = new PointerGestureRecognizer();
-                pointer.PointerEntered += (_, _) => { visual.Hover = true; RefreshVisuals(); };
-                pointer.PointerExited += (_, _) => { visual.Hover = false; RefreshVisuals(); };
-                host.GestureRecognizers.Add(pointer);
-                _grid.Add(host, 0, row);
-                Grid.SetColumnSpan(host, span);
-            }
-            row++;
-        }
-
-        // Closing rule under the last row.
-        var closing = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };
-        AutomationProperties.SetIsInAccessibleTree(closing, false);
-        _rules.Add(closing);
-        if (_rows.Count > 0)
-        {
-            _grid.Add(closing, 0, row - 1);
-            Grid.SetColumnSpan(closing, span);
-        }
-        else
-        {
-            _rules.Remove(closing);
-        }
-
+        _built = new BuiltShape(columnCount, span, offset, selection, hasHeader ? 1 : 0);
+        PlaceClosingRule();
         CdsSemantics.SetGroupName(_grid, Label);
         _roving.SetItems(_visuals.Where(v => v.Hit is not null).Select(v => v.Hit!));
         RefreshVisuals();
     }
+
+    /// <summary>The shape of the built grid (what an appended row must match); null until built or once stale.</summary>
+    BuiltShape? _built;
+    BoxView? _closing;
+
+    sealed record BuiltShape(int Columns, int Span, int Offset, bool Selection, int HeaderRows);
+
+    /// <summary>
+    /// Builds only rows added at the end, when the grid is built and current and the new rows fit its columns. Filling a
+    /// list row by row (code that builds a list before it is shown, where changes are not batched) would otherwise rebuild
+    /// every row for each one added.
+    /// </summary>
+    bool TryAppend(NotifyCollectionChangedEventArgs e)
+    {
+        if (_built is not { } shape || _rebuild.IsPending || e.NewItems is not { Count: > 0 } added) return false;
+        var first = e.NewStartingIndex < 0 ? _rows.Count - added.Count : e.NewStartingIndex;
+        if (first != _visuals.Count || first + added.Count != _rows.Count) return false;
+        var needed = shape.Columns;
+        foreach (CdsStructuredListRow r in added) needed = Math.Max(needed, r.Cells.Count);
+        if (needed != shape.Columns || (shape.Columns == 0 && !shape.Selection)) return false;
+
+        var start = CdsMeter.Start(CdsMeter.Rebuild);
+        try
+        {
+            var gridRow = shape.HeaderRows + first;
+            for (var r = first; r < _rows.Count; r++) AddBodyRow(r, gridRow++, shape.Columns, shape.Span, shape.Offset, shape.Selection);
+            PlaceClosingRule();
+            _roving.SetItems(_visuals.Where(v => v.Hit is not null).Select(v => v.Hit!));
+            RefreshVisuals();
+        }
+        finally
+        {
+            CdsMeter.Stop(CdsMeter.Rebuild, start, this);
+        }
+        return true;
+    }
+
+    /// <summary>The rule under the last row: added once there are rows, moved down as rows are appended.</summary>
+    void PlaceClosingRule()
+    {
+        if (_closing is not null)
+        {
+            _rules.Remove(_closing);
+            if (_closing.Parent is not null) _grid.Remove(_closing);
+        }
+        if (_rows.Count == 0 || _built is not { } shape)
+        {
+            _closing = null;
+            return;
+        }
+        _closing ??= new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };
+        AutomationProperties.SetIsInAccessibleTree(_closing, false);
+        _rules.Add(_closing);
+        _grid.Add(_closing, 0, shape.HeaderRows + _rows.Count - 1);
+        Grid.SetColumnSpan(_closing, shape.Span);
+    }
+
+    void AddBodyRow(int r, int row, int columnCount, int span, int offset, bool selection)
+    {
+        _grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        var source = _rows[r];
+        var visual = new RowVisual();
+        _visuals.Add(visual);
+
+        visual.Fill = new BoxView { InputTransparent = true };
+        AutomationProperties.SetIsInAccessibleTree(visual.Fill, false);
+        _grid.Add(visual.Fill, 0, row);
+        Grid.SetColumnSpan(visual.Fill, span);
+
+        var rule = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.Start, InputTransparent = true };
+        AutomationProperties.SetIsInAccessibleTree(rule, false);
+        _rules.Add(rule);
+        _grid.Add(rule, 0, row);
+        Grid.SetColumnSpan(rule, span);
+
+        var disabled = selection && !source.IsEnabled;
+        if (selection)
+        {
+            visual.Icon = new CdsIcon(CdsIconName.RadioButton, 16) { HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Start, InputTransparent = true };
+            var iconCell = new ContentView { Padding = CdsStructuredListModel.IconCellPadding(false, IsCondensed), InputTransparent = true, Content = visual.Icon };
+            visual.Icon.Margin = new Thickness(0, 2, 0, 0);
+            _grid.Add(iconCell, 0, row);
+        }
+
+        for (var c = 0; c < columnCount; c++)
+        {
+            var cell = c < source.Cells.Count ? source.Cells[c] : null;
+            var noWrap = IsNoWrap || (c < _columns.Count && _columns[c].IsNoWrap);
+            var padding = CdsStructuredListModel.CellPadding(false, IsCondensed, IsFlush && !selection, selection, c == 0);
+            View view;
+            if (cell is View custom)
+            {
+                var wrapper = new ContentView { Padding = padding, Content = custom };
+                _wrappers.Add(wrapper);
+                view = wrapper;
+            }
+            else
+            {
+                var label = new CdsText(cell?.ToString() ?? string.Empty, CdsTypeStyle.Body01, CdsTextTone.Secondary)
+                {
+                    Padding = padding,
+                    LineBreakMode = noWrap ? LineBreakMode.NoWrap : LineBreakMode.WordWrap,
+                    InputTransparent = selection,
+                };
+                visual.Labels.Add(label);
+                view = label;
+            }
+            if (selection) view.InputTransparent = true;
+            _grid.Add(view, c + offset, row);
+        }
+
+        if (selection)
+        {
+            var index = r;
+            var host = new Grid();
+            visual.Hit = new CdsHitTarget { Role = CdsAccessibilityRole.Radio, IsEnabled = !disabled };
+            SemanticProperties.SetDescription(visual.Hit, source.Label);
+            visual.Hit.Clicked += (_, _) => Select(index);
+            visual.Hit.Focused += (_, _) => { SetState(CdsInteractionState.Focused, true); CdsFocusTracker.SetFocused(this); RefreshVisuals(); };
+            visual.Hit.Unfocused += (_, _) => { SetState(CdsInteractionState.Focused | CdsInteractionState.FocusVisible, false); CdsFocusTracker.ClearFocused(this); RefreshVisuals(); };
+            host.Add(visual.Hit);
+            visual.Ring = new CdsFocusRingSlot(host);
+            var pointer = new PointerGestureRecognizer();
+            pointer.PointerEntered += (_, _) => { visual.Hover = true; RefreshVisuals(); };
+            pointer.PointerExited += (_, _) => { visual.Hover = false; RefreshVisuals(); };
+            host.GestureRecognizers.Add(pointer);
+            _grid.Add(host, 0, row);
+            Grid.SetColumnSpan(host, span);
+        }
+    }
+
 
     sealed class RowVisual
     {

@@ -272,10 +272,9 @@ public class CdsTable : CdsControl
     internal Grid? ChildAiOf(int index) => VisualAt(index)?.ChildAi;
 
     /// <summary>The fill of a realized row (for tests).</summary>
-    internal BoxView? FillOf(int index) => VisualAt(index)?.Fill;
+    internal CdsTableRowSurface? FillOf(int index) => VisualAt(index)?.Fill;
 
     /// <summary>The rule under a realized row (for tests).</summary>
-    internal BoxView? RuleOf(int index) => VisualAt(index)?.Rule;
 
     /// <summary>The cell hosts of a realized row that carry an AI column's gradient (for tests).</summary>
     internal IReadOnlyList<Grid> AiHostsOf(int index) => VisualAt(index)?.AiHosts ?? [];
@@ -605,13 +604,13 @@ public class CdsTable : CdsControl
                 SetChildContent(visual, row);
             if (visual.Root is not null && visual.Index >= 0 && visual.Expanded != row.IsExpanded)
             {
-                // An expanded or collapsed row moves the rows under it.
+                // An expanded or collapsed row moves the rows under it, and shows or hides its child row (the visuals below:
+                // the window update applies them only when it rebinds a slot, which a short table never does).
                 visual.Expanded = row.IsExpanded;
                 if (!_binding)
                 {
                     ComputeOffsets();
-                    UpdateWindow(force: true);
-                    return;
+                    UpdateWindow(force: true, applyVisuals: false);
                 }
             }
         }
@@ -669,8 +668,8 @@ public class CdsTable : CdsControl
             var ai = v.Source.IsAi;
             var stripe = zebra && v.Index % 2 == 1 && !ai;
             var fill = ai ? CdsTableTokens.AiRowFill(selected, hover) : CdsTableTokens.RowFill(selected, hover, stripe);
-            SetColor(v.Fill, BoxView.ColorProperty, fill);
-            SetColor(v.Rule, BoxView.ColorProperty, CdsTableTokens.RowRule(selected, hover, zebra, stripe, ai));
+            SetColor(v.Fill, CdsTableRowSurface.ColorProperty, fill);
+            SetColor(v.Fill, CdsTableRowSurface.RuleColorProperty, CdsTableTokens.RowRule(selected, hover, zebra, stripe, ai));
             UpdateRowAi(v, ai, hover);
             var active = selected || hover;
             foreach (var label in v.Labels) SetColor(label, CdsText.TextColorProperty, CdsTableTokens.CellText(active));
@@ -985,13 +984,10 @@ public class CdsTable : CdsControl
             visual.Views.Add(view);
         }
 
-        visual.Fill = new BoxView { MinimumHeightRequest = height };
+        // The fill and the rule under the row, drawn in one view.
+        visual.Fill = new CdsTableRowSurface { MinimumHeightRequest = height };
         Hide(visual.Fill);
         Add(visual.Fill, 0, gridRow, span);
-
-        visual.Rule = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };
-        Hide(visual.Rule);
-        Add(visual.Rule, 0, gridRow, span);
 
         string? ColumnName(int c) => HeadAt(c) is { IsFlush: false } named ? named.Text : null;
         // A flush control in a tool column (selection, expand, row menu) needs no cell host: it has no padding and no
@@ -1897,8 +1893,7 @@ public class CdsTable : CdsControl
             return true;
         }
         public readonly List<CdsTableCell> TextCells = [];
-        public BoxView Fill = null!;
-        public BoxView Rule = null!;
+        public CdsTableRowSurface Fill = null!;
         /// <summary>The AI tint over an AI row's fill, with its 1px start edge; made on the first AI row this slot shows.</summary>
         public Grid? AiLayer;
         public BoxView? AiEdge;

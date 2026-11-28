@@ -21,8 +21,9 @@ internal enum CdsActionFaceMode
 internal sealed class CdsActionFace : CdsControl
 {
     readonly Grid _root = new();
-    readonly Border _box = new() { StrokeThickness = 1, StrokeShape = new Rectangle(), Padding = 0 };
-    readonly Grid _layout = new() { ColumnSpacing = 0 };
+    // The label and icon sit 1 inside the face (where a 1px border would be): the fill is on the root and the outline is
+    // drawn over it, so no Border is needed (one native view less in every button).
+    readonly Grid _layout = new() { ColumnSpacing = 0, Margin = 1 };
     CdsText? _label; // made when the face first shows text (icon-only faces never do)
     readonly CdsIcon _icon = new() { IsVisible = false };
     readonly CdsHitTarget _hit;
@@ -57,12 +58,11 @@ internal sealed class CdsActionFace : CdsControl
         _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _layout.Add(_icon, 1);
-        _box.Content = _layout;
-        _box.InputTransparent = true;
-        AutomationProperties.SetExcludedWithChildren(_box, true);
+        _layout.InputTransparent = true;
+        AutomationProperties.SetExcludedWithChildren(_layout, true);
 
         _hit = CreateHitTarget();
-        _root.Add(_box);
+        _root.Add(_layout);
         _root.Add(_hit);
         _ring = new CdsFocusRingSlot(_root);
         HorizontalOptions = LayoutOptions.Start;
@@ -157,9 +157,7 @@ internal sealed class CdsActionFace : CdsControl
         // The fill goes on the root, which covers the whole box: on Mac Catalyst a Border paints its background and stroke
         // half a point inside its frame, so a filled face drew 1pt smaller than its layout box (a 2pt gap in combo buttons).
         SetColor(_root, BackgroundColorProperty, v.Background);
-        // The outline is drawn by hairlines on the box edge, for the same reason; the Border keeps its 1px (transparent)
-        // stroke so the label and icon keep their inset.
-        SetBrush(_box, Border.StrokeProperty, null);
+        // The outline is drawn by hairlines on the box edge, for the same reason.
         // A border in the fill's own token (filled kinds) draws nothing visible, so only a border of another color builds the outline.
         var border = v.Border == v.Background ? null : v.Border;
         if (border is not null || _outline is not null) SetColor(EnsureOutline(), CdsButtonOutline.ColorProperty, border);
@@ -316,7 +314,7 @@ internal sealed class CdsActionFace : CdsControl
     {
         if (_outline is not null) return _outline;
         _outline = new CdsButtonOutline();
-        _root.Children.Insert(_root.Children.IndexOf(_box) + 1, _outline);
+        _root.Children.Insert(_root.Children.IndexOf(_layout) + 1, _outline);
         return _outline;
     }
 

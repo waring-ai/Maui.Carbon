@@ -81,6 +81,56 @@ public class StructuredListTests
         return list;
     }
 
+    static Grid GridOf(CdsStructuredList list) => Private.Field<Grid>(list, "_grid");
+
+    static string Shape(CdsStructuredList list) => string.Join("; ", GridOf(list).Children.OfType<View>()
+        .Select(v => $"{v.GetType().Name}@{Grid.GetRow(v)},{Grid.GetColumn(v)}x{Grid.GetColumnSpan(v)}{(v is CdsText t ? ":" + t.Text : "")}"));
+
+    static CdsStructuredListRow Row(params object[] cells)
+    {
+        var row = new CdsStructuredListRow();
+        foreach (var cell in cells) row.Cells.Add(cell);
+        return row;
+    }
+
+    [Fact]
+    public void Rows_added_at_the_end_keep_the_rows_already_built_and_move_the_closing_rule()
+    {
+        var list = new CdsStructuredList();
+        list.Columns.Add(new CdsStructuredListColumn { Header = "Key" });
+        list.Columns.Add(new CdsStructuredListColumn { Header = "Summary" });
+        list.Rows.Add(Row("ATL-1", "First"));
+        var first = GridOf(list).Children.OfType<CdsText>().Single(t => t.Text == "ATL-1");
+
+        list.Rows.Add(Row("ATL-2", "Second"));
+        Assert.Same(first, GridOf(list).Children.OfType<CdsText>().Single(t => t.Text == "ATL-1"));
+        var closing = GridOf(list).Children.OfType<BoxView>().Where(b => b.HeightRequest == 1 && b.VerticalOptions.Alignment == LayoutAlignment.End).ToList();
+        Assert.Equal(2, Grid.GetRow(Assert.Single(closing)));
+    }
+
+    [Fact]
+    public void A_list_filled_row_by_row_matches_one_built_at_once()
+    {
+        foreach (var selectable in new[] { false, true })
+        {
+            var appended = new CdsStructuredList { IsSelectable = selectable, Label = "Issues" };
+            appended.Columns.Add(new CdsStructuredListColumn { Header = "Key" });
+            appended.Columns.Add(new CdsStructuredListColumn { Header = "Summary" });
+            var rows = new[] { Row("ATL-1", "First"), Row("ATL-2", new Label { Text = "Custom" }), Row("ATL-3", "Third", "Wider row") };
+            foreach (var row in rows) appended.Rows.Add(row);
+
+            var rebuilt = new CdsStructuredList { IsSelectable = selectable, Label = "Issues" };
+            rebuilt.Columns.Add(new CdsStructuredListColumn { Header = "Key" });
+            rebuilt.Columns.Add(new CdsStructuredListColumn { Header = "Summary" });
+            foreach (var row in new[] { Row("ATL-1", "First"), Row("ATL-2", new Label { Text = "Custom" }), Row("ATL-3", "Third", "Wider row") }) rebuilt.Rows.Add(row);
+            rebuilt.IsCondensed = true;
+            rebuilt.IsCondensed = false; // a full rebuild
+
+            Assert.Equal(Shape(rebuilt), Shape(appended));
+            Assert.Equal(rebuilt.RowTargets.Count, appended.RowTargets.Count);
+        }
+    }
+
     static int[] Stops(CdsStructuredList list) =>
         list.RowTargets.Select((h, i) => (h, i)).Where(p => p.h.IsTabStop).Select(p => p.i).ToArray();
 

@@ -100,14 +100,17 @@ public class LayoutConformanceTests
     // ---- B-03: the fill covers the whole face ----
 
     [Fact]
-    public void Button_fill_is_painted_on_the_root_not_inside_the_border()
+    public void Button_fill_is_painted_on_the_root_and_the_content_sits_1_inside()
     {
         var button = new CdsButton("Create cluster");
         _ = new CdsTheme { Theme = CdsThemeName.White, Body = button };
         var root = Private.Field<Grid>(button, "_root");
-        var box = Private.Field<Border>(button, "_box");
+        var layout = Private.Field<Grid>(button, "_layout");
         Assert.Equal(CdsPalettes.GetTokenColor(CdsThemeName.White, "button-primary"), root.BackgroundColor);
-        Assert.True(box.BackgroundColor is null || box.BackgroundColor.Alpha == 0);
+        Assert.Same(root, layout.Parent);
+        Assert.Equal(new Thickness(1), layout.Margin);
+        Assert.True(layout.BackgroundColor is null || layout.BackgroundColor.Alpha == 0);
+        Assert.DoesNotContain(root.Children, c => c is Border);
     }
 
     // ---- C-09: inline list boxes and selects hug their value ----

@@ -161,6 +161,67 @@ public class TableVirtualizationTests
     }
 
     [Fact]
+    public void An_expanded_row_shows_its_child_row_with_its_content()
+    {
+        // Few rows: an expansion moves no row out of the window, so no slot is rebound on the way.
+        var table = Table(4, sticky: true);
+        table.IsExpandable = true;
+        table.ExpandedRowTemplate = new DataTemplate(() => new Label());
+        var items = (List<Cluster>)table.ItemsSource!;
+
+        table.ExpandedRows = new List<object> { items[0] };
+        AssertChildShown(0);
+
+        table.ExpandedRows = new List<object> { items[0], items[1] };
+        AssertChildShown(0);
+        AssertChildShown(1);
+
+        void AssertChildShown(int index)
+        {
+            var row = table.Table.RealizedRows.Single(r => r.Index == index).Row;
+            var host = table.Table.ChildHostOf(index);
+            Assert.NotNull(host);
+            Assert.True(host!.IsVisible);
+            Assert.Same(row.ExpandedContent, host.Children.Single());
+        }
+    }
+
+    [Fact]
+    public void A_row_expanded_with_its_chevron_shows_its_child_row()
+    {
+        var table = Table(4, sticky: true);
+        table.IsExpandable = true;
+        table.ExpandedRowTemplate = new DataTemplate(() => new Label());
+        var slot = table.Table.RealizedRows.Single(r => r.Index == 1).Row;
+        var expand = slot.Cells.Select(c => c.Body).OfType<View>()
+            .SelectMany(v => v.GetVisualTreeDescendants().OfType<CdsHitTarget>().Prepend(v as CdsHitTarget))
+            .First(h => h is { Role: CdsAccessibilityRole.Expander })!;
+
+        expand.RaiseKeyboardActivation();
+
+        Assert.True(slot.IsExpanded);
+        var host = table.Table.ChildHostOf(1);
+        Assert.NotNull(host);
+        Assert.True(host!.IsVisible);
+        Assert.Same(slot.ExpandedContent, host.Children.Single());
+    }
+
+    [Fact]
+    public void A_table_built_with_an_expanded_row_shows_its_child_row()
+    {
+        var table = new CdsDataTable { StickyHeader = true, IsExpandable = true, ExpandedRowTemplate = new DataTemplate(() => new Label()) };
+        table.Headers.Add(new CdsDataTableHeader { Key = "name", Header = "Name", ValueSelector = o => ((Cluster)o).Name });
+        var items = Clusters(20);
+        table.ExpandedRows = new List<object> { items[0] };
+        table.ItemsSource = items;
+
+        var host = table.Table.ChildHostOf(0);
+        Assert.NotNull(host);
+        Assert.True(host!.IsVisible);
+        Assert.Same(table.Table.RealizedRows.Single(r => r.Index == 0).Row.ExpandedContent, host.Children.Single());
+    }
+
+    [Fact]
     public void A_recycled_expanded_row_shows_the_new_rows_data_collapsed()
     {
         var table = Table(1000, sticky: true);

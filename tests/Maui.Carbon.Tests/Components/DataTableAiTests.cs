@@ -309,12 +309,12 @@ public class DataTableAiTests
         var items = (List<Cluster>)table.ItemsSource!;
         var surface = table.Table;
         Assert.Equal(Token("layer-01"), surface.FillOf(0)!.Color);
-        Assert.Equal(Token("border-subtle-01"), surface.RuleOf(0)!.Color);
+        Assert.Equal(Token("border-subtle-01"), surface.FillOf(0)!.RuleColor);
         Assert.Equal(Token("ai-border-strong"), ((BoxView)surface.AiLayerOf(0)!.Children[0]).Color);
 
         table.SelectedRows = new List<object> { items[0] };
         Assert.Equal(Token("layer-selected-01"), surface.FillOf(0)!.Color);
-        Assert.Equal(Token("border-subtle-01"), surface.RuleOf(0)!.Color);
+        Assert.Equal(Token("border-subtle-01"), surface.FillOf(0)!.RuleColor);
 
         surface.HoverRow(0);
         Assert.Equal(Token("ai-aura-hover-background"), surface.FillOf(0)!.Color);

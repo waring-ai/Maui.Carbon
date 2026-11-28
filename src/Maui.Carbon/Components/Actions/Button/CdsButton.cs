@@ -1,5 +1,3 @@
-using Microsoft.Maui.Controls.Shapes;
-
 namespace Maui.Carbon;
 
 /// <summary>
@@ -13,8 +11,9 @@ public partial class CdsButton : CdsControl
     const double MaxWidth = 320;
 
     readonly Grid _root = new();
-    readonly Border _box = new() { StrokeThickness = 1, StrokeShape = new Rectangle(), Padding = 0 };
-    readonly Grid _layout = new() { ColumnSpacing = 0 };
+    // The label and icon sit 1 inside the face (where a 1px border would be): the fill is on the root and the outline is
+    // drawn over it, so no Border is needed (one native view less in every button).
+    readonly Grid _layout = new() { ColumnSpacing = 0, Margin = 1 };
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.WordWrap };
     readonly CdsPart<CdsIcon> _icon;
     readonly CdsHitTarget _hit;
@@ -30,14 +29,13 @@ public partial class CdsButton : CdsControl
         _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _layout.Add(_label, 0);
         _icon = new(static () => new CdsIcon(), icon => _layout.Add(icon, 1));
-        _box.Content = _layout;
-        _box.InputTransparent = true;
-        AutomationProperties.SetExcludedWithChildren(_box, true);
+        _layout.InputTransparent = true;
+        AutomationProperties.SetExcludedWithChildren(_layout, true);
 
         _hit = CreateHitTarget();
-        _root.Add(_box);
+        _root.Add(_layout);
         _root.Add(_hit);
-        _outline = new(static () => new CdsButtonOutline(), outline => CdsParts.InsertAfter(_root, outline, _box));
+        _outline = new(static () => new CdsButtonOutline(), outline => CdsParts.InsertAfter(_root, outline, _layout));
         _ring = new CdsFocusRingSlot(_root, CdsFocusRingStyle.Button);
         HorizontalOptions = LayoutOptions.Start;
         UpdateMaxWidth();
@@ -88,9 +86,7 @@ public partial class CdsButton : CdsControl
         // The fill goes on the root, which covers the whole box: on Mac Catalyst a Border paints its background and stroke
         // half a point inside its frame, so a filled face drew 1pt smaller than its layout box (a 2pt gap in combo buttons).
         SetColor(_root, BackgroundColorProperty, v.Background);
-        // The outline is drawn by hairlines on the box edge, for the same reason; the Border keeps its 1px (transparent)
-        // stroke so the label and icon keep their inset.
-        SetBrush(_box, Border.StrokeProperty, null);
+        // The outline is drawn by hairlines on the box edge, for the same reason.
         // Filled kinds give the border the fill's own token, which draws nothing visible: only build the outline for a
         // border of another color (tertiary kinds, focus).
         var border = v.Border == v.Background ? null : v.Border;
