@@ -87,6 +87,14 @@ internal sealed class CdsFocusRingSlot
         else _host.Children.Add(ring);
     }
 
+    /// <summary>Drops a ring that was shown and hidden again, as if it had never been built (see <see cref="CdsPart{T}.ReleaseHidden"/>).</summary>
+    public void ReleaseInactive()
+    {
+        if (Ring is not { IsActive: false } ring) return;
+        _host.Children.Remove(ring);
+        Ring = null;
+    }
+
     /// <summary>Builds the ring (hidden) and adds it to the host if it does not exist yet, and returns it.</summary>
     public CdsFocusRing Ensure()
     {

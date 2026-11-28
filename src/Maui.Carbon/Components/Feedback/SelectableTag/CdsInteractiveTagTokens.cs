@@ -77,20 +77,19 @@ public static class CdsInteractiveTagTokens
 internal static class CdsTagParts
 {
     /// <summary>
-    /// Moves the icon and label out of the base <paramref name="row"/> into a grid [icon][label *][trailing], or with
-    /// <paramref name="withDecorator"/> [icon][label *][decorator][trailing] (the dismissible tag).
+    /// Moves the label out of the base <paramref name="row"/> into a grid [icon][label *][trailing], or with
+    /// <paramref name="withDecorator"/> [icon][label *][decorator][trailing] (the dismissible tag). The icon takes the first
+    /// column when the tag first shows one.
     /// </summary>
-    public static Grid Rebuild(Border pill, HorizontalStackLayout row, out CdsIcon icon, out CdsText label, bool withDecorator = false)
+    public static Grid Rebuild(Border pill, HorizontalStackLayout row, out CdsText label, bool withDecorator = false)
     {
-        icon = (CdsIcon)row.Children[0];
-        label = (CdsText)row.Children[1];
+        label = row.Children.OfType<CdsText>().Single();
         row.Children.Clear();
         var grid = new Grid { VerticalOptions = LayoutOptions.Center, ColumnSpacing = 0 };
         grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         if (withDecorator) grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        grid.Add(icon, 0);
         grid.Add(label, 1);
         pill.Content = grid;
         return grid;

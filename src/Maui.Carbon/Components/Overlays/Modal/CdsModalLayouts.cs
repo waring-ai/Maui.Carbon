@@ -142,6 +142,19 @@ internal sealed class CdsModalPanel : Layout
         _header = _body = _footer = null;
     }
 
+    /// <summary>
+    /// Removes the parts of a closed modal and disconnects their handlers. The overlay host disconnects a closed overlay's
+    /// container, but these parts have left it by then, and a removed view keeps its native views and MAUI's window hooks,
+    /// which on iOS and Mac Catalyst keep the views (and, through their event handlers, the page) alive. The parts can be
+    /// shown again: they get new handlers when they are next added.
+    /// </summary>
+    public void ReleaseClosed()
+    {
+        var parts = Children.OfType<View>().ToList();
+        Release();
+        foreach (var part in parts) part.DisconnectHandlers();
+    }
+
     protected override ILayoutManager CreateLayoutManager() => new Manager(this);
 
     sealed class Manager(CdsModalPanel owner) : ILayoutManager

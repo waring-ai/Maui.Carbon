@@ -6,18 +6,39 @@ namespace Maui.Carbon.Relay.Views;
 /// <summary>
 /// The create-issue wizard. Bindings carry the values; this code-behind adapts the progress indicator's step clicks, the
 /// labels multi-select, field blur (validation shows after a field is left), the progress steps' invalid marks and the
-/// review list rows (structured list rows take views, not a template).
+/// review list rows (structured list rows take views, not a template). Steps 2 to 4 are lazy views, built the first time
+/// they show, so their controls are found and wired when each one is built.
 /// </summary>
 public partial class CreateIssueView : ContentView
 {
     CreateIssueViewModel? _vm;
+    CdsTimePicker? _reminderPicker;
+    CdsStructuredList? _reviewList;
 
     public CreateIssueView()
     {
         InitializeComponent();
         CdsTokens.SetColor(Scroller, VisualElement.BackgroundColorProperty, CdsColorKeys.Background);
-        SummaryInput.FocusLost += (_, _) => _vm?.TouchField("title");
-        DescriptionInput.FocusLost += (_, _) => _vm?.TouchField("description");
+    }
+
+    void OnDetailsBuilt(object? sender, EventArgs e)
+    {
+        var step = (CdsLazyView)sender!;
+        step.Content!.FindByName<CdsTextInput>("SummaryInput").FocusLost += (_, _) => _vm?.TouchField("title");
+        step.Content.FindByName<CdsTextArea>("DescriptionInput").FocusLost += (_, _) => _vm?.TouchField("description");
+        step.Content.FindByName<CdsMultiSelect>("LabelsSelect").SelectionChanged += OnLabelsChanged;
+    }
+
+    void OnScheduleBuilt(object? sender, EventArgs e)
+    {
+        _reminderPicker = ((CdsLazyView)sender!).Content!.FindByName<CdsTimePicker>("ReminderPicker");
+        SyncTimeZones();
+    }
+
+    void OnReviewBuilt(object? sender, EventArgs e)
+    {
+        _reviewList = ((CdsLazyView)sender!).Content!.FindByName<CdsStructuredList>("ReviewList");
+        BuildReview();
     }
 
     protected override void OnBindingContextChanged()
@@ -27,11 +48,17 @@ public partial class CreateIssueView : ContentView
         _vm = BindingContext as CreateIssueViewModel;
         if (_vm is null) return;
         _vm.PropertyChanged += OnViewModelChanged;
-        ReminderPicker.TimeZones.Clear();
-        foreach (var zone in _vm.TimeZones) ReminderPicker.TimeZones.Add(zone);
-        ReminderPicker.SelectedTimeZone = _vm.ReminderTimeZone;
+        SyncTimeZones();
         SyncInvalidSteps();
         BuildReview();
+    }
+
+    void SyncTimeZones()
+    {
+        if (_vm is null || _reminderPicker is null) return;
+        _reminderPicker.TimeZones.Clear();
+        foreach (var zone in _vm.TimeZones) _reminderPicker.TimeZones.Add(zone);
+        _reminderPicker.SelectedTimeZone = _vm.ReminderTimeZone;
     }
 
     void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -72,7 +99,8 @@ public partial class CreateIssueView : ContentView
 
     void BuildReview()
     {
-        ReviewList.Rows.Clear();
+        if (_reviewList is null) return;
+        _reviewList.Rows.Clear();
         if (_vm is null) return;
         foreach (var row in _vm.ReviewRows)
         {
@@ -83,7 +111,7 @@ public partial class CreateIssueView : ContentView
             item.Cells.Add(row.Section);
             item.Cells.Add(row.Details);
             item.Cells.Add(edit);
-            ReviewList.Rows.Add(item);
+            _reviewList.Rows.Add(item);
         }
     }
 }

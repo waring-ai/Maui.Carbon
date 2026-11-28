@@ -31,13 +31,14 @@ public partial class CdsTag : CdsControl
     /// <summary>The row inside the pill: [icon][label][trailing].</summary>
     protected readonly HorizontalStackLayout Row = new() { Spacing = 0, VerticalOptions = LayoutOptions.Center };
 
-    readonly CdsIcon _icon = new() { IsVisible = false, Margin = new Thickness(0, 0, CdsSpacing.Spacing02, 0) };
+    // Built when the tag first shows an icon: most tags have none. Null while the base constructor applies the first visuals.
+    readonly CdsPart<CdsIcon> _icon;
     readonly CdsText _label = new() { TypeStyle = CdsTypeStyle.Label01, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, VerticalOptions = LayoutOptions.Center };
 
     /// <summary>Creates a medium gray tag.</summary>
     public CdsTag()
     {
-        Row.Add(_icon);
+        _icon = new(static () => new CdsIcon { Margin = new Thickness(0, 0, CdsSpacing.Spacing02, 0) }, AttachIcon);
         Row.Add(_label);
         Pill.Content = Row;
         HorizontalOptions = LayoutOptions.Start;
@@ -98,7 +99,7 @@ public partial class CdsTag : CdsControl
         SetBrush(Pill, Border.StrokeProperty, v.Border);
         Pill.StrokeThickness = v.Border is null ? 0 : 1;
         SetColor(_label, Label.TextColorProperty, v.Foreground);
-        SetColor(_icon, CdsIcon.ColorProperty, v.Foreground);
+        if (IconView is { } icon) SetColor(icon, CdsIcon.ColorProperty, v.Foreground);
         ApplyDecoratorColor(v.Foreground);
     }
 
@@ -116,14 +117,24 @@ public partial class CdsTag : CdsControl
         var end = HasTrailingContent ? 0 : (Size == CdsTagSize.Lg ? CdsSpacing.Spacing05 : CdsSpacing.Spacing03);
         Pill.Padding = new Thickness(start, 0, end, 0);
 
-        _icon.Icon = Icon;
         _icon.IsVisible = hasIcon;
+        if (_icon.View is { } icon) icon.Icon = Icon;
         _label.Text = Text;
         // The row measures its children unconstrained, so cap the label for the ellipsis to appear inside 208.
         var trailing = HasTrailingContent ? height : 0;
         _label.MaximumWidthRequest = Math.Max(0, Pill.MaximumWidthRequest - start - end - (hasIcon ? 16 + CdsSpacing.Spacing02 : 0) - trailing - DecoratorSpace);
         if (!string.IsNullOrEmpty(Text)) ToolTipProperties.SetText(Pill, Text);
         RefreshVisuals();
+    }
+
+    /// <summary>The icon, or <c>null</c> until the tag first shows one.</summary>
+    private protected CdsIcon? IconView => _icon?.View;
+
+    // A new icon starts the row, or takes the first column of the grid an interactive tag puts in the pill instead.
+    void AttachIcon(CdsIcon icon)
+    {
+        if (Pill.Content is Grid grid) grid.Add(icon, 0);
+        else Row.Insert(0, icon);
     }
 
     static void OnLayoutChanged(BindableObject b, object? o, object? n) => ((CdsTag)b).UpdateLayout();

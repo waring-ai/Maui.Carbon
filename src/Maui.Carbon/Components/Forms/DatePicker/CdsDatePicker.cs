@@ -103,7 +103,8 @@ public partial class CdsDatePicker : CdsFormField
         _fields.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _fields.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _fields.Add(Chrome, 0);
-        _fields.Add(EndChrome, 1);
+        // The end field joins the row the first time the picker is a range.
+        Grid.SetColumn(EndChrome, 1);
         _rangeDivider = new(static () => new BoxView { WidthRequest = 1, HorizontalOptions = LayoutOptions.Start, InputTransparent = true },
             divider => _fields.Add(divider, 1));
 
@@ -313,7 +314,7 @@ public partial class CdsDatePicker : CdsFormField
             c.HideLabel = HideLabel;
         }
         EndChrome.Label = EndLabel;
-        EndChrome.IsVisible = IsRange;
+        CdsParts.SetShown(EndChrome, IsRange, end => CdsParts.InsertBefore(_fields, end, _rangeDivider.View));
 
         var format = DateFormat;
         StartEntry.Placeholder = Placeholder ?? DatePickerFormat.Placeholder(format);

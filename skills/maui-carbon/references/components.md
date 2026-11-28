@@ -22,7 +22,7 @@ Folders are under `src/Maui.Carbon/` in the repository:
 | Tokens | `CdsColorKeys`, `CdsSpacing`, `CdsFluidSpacing`, `CdsSizing`, `CdsDuration`, `CdsEasing`, `CdsSize` | `Generated`, `Foundation` |
 | Overlay infrastructure | `CdsOverlayHost`, `CdsOverlayService`, `CdsOverlayOptions`, `CdsOverlay`, `CdsPlacement`, `CdsOverlayDock` | `Overlays` |
 | Motion | `CdsMotion`, `CdsCubicBezier` | `Motion` |
-| Layout helpers | `CdsDeck` (one active child of many kept attached: app screens, large panes; cheaper to switch than `IsVisible`), `CdsMaxWidthBox`, `CdsEqualWidthRow` | `Foundation` |
+| Layout helpers | `CdsDeck` (one active child of many kept attached: app screens, large panes; cheaper to switch than `IsVisible`), `CdsLazyView` (builds a `DataTemplate` the first time it shows: later wizard steps, on-demand panels, rarely shown sections; names inside are reached from its `Built` event), `CdsMaxWidthBox`, `CdsEqualWidthRow` | `Foundation` |
 
 ## AI
 

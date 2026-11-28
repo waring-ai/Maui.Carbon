@@ -68,7 +68,7 @@ A form is a group of related inputs on a page, in a dialog or in a side panel, u
 
 **Long forms**
 
-- Split them into steps with `CdsProgressIndicator`. Each step holds related fields, people can go back to review, and saving progress is possible. Or split them into page sections with a side nav.
+- Split them into steps with `CdsProgressIndicator`. Each step holds related fields, people can go back to review, and saving progress is possible. Or split them into page sections with a side nav. Build each step after the first in a `CdsLazyView`, so steps people never reach cost nothing and the form opens quickly.
 - Avoid accordion forms, and never use them in dialogs: people cannot tell whether a button applies to the section or to the whole form.
 - Confirm before discarding unsaved changes ("Discard changes?", "Discard" / "Keep editing").
 

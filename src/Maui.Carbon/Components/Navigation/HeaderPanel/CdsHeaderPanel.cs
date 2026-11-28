@@ -15,6 +15,10 @@ namespace Maui.Carbon;
 /// Escape closes it (when focus is inside) and returns focus to <see cref="ReturnFocusTo"/>, and focus moving from the panel to
 /// anything but <see cref="ReturnFocusTo"/> closes it (<see cref="ClosesOnBlur"/>); for custom content give it a
 /// <see cref="Label"/> and make links non-focusable while it is closed (this panel hides itself, so they already are).
+/// <para>
+/// The body joins the panel the first time it opens, and stays from then on: until then its bindings are not applied and it
+/// has no native views, so a frame can carry panels that are rarely opened at little cost.
+/// </para>
 /// </summary>
 public class CdsHeaderPanel : CdsContainer
 {
@@ -52,6 +56,7 @@ public class CdsHeaderPanel : CdsContainer
     readonly HashSet<VisualElement> _tracked = [];
     double _width;
     bool _blurCheckPending;
+    bool _opened;
 
     /// <summary>Creates a closed panel.</summary>
     public CdsHeaderPanel()
@@ -146,12 +151,23 @@ public class CdsHeaderPanel : CdsContainer
     /// <inheritdoc/>
     protected override void OnBodyChanged(View? oldBody, View? newBody)
     {
-        _scroll.Content = newBody;
+        // A panel that has never opened leaves its body out of the tree: closed, it would only be hidden, and a hidden
+        // view still gets its handler and native views (an app frame often carries several panels nobody opens).
+        if (_opened || IsExpanded) _scroll.Content = newBody;
+        else if (_scroll.Content is not null) _scroll.Content = null;
         if (newBody is CdsSwitcher switcher) switcher.IsExpanded = IsExpanded;
     }
 
+    /// <summary>Whether the body is in the panel's tree (from the first time the panel opens).</summary>
+    internal bool IsBodyAttached => Body is not null && ReferenceEquals(_scroll.Content, Body);
+
     void OnExpandedChanged(bool open)
     {
+        if (open && !_opened)
+        {
+            _opened = true;
+            _scroll.Content = Body;
+        }
         if (Body is CdsSwitcher switcher) switcher.IsExpanded = open;
         _left.IsVisible = _right.IsVisible = open;
         var target = open ? UIShellModel.HeaderPanelWidth : 0;

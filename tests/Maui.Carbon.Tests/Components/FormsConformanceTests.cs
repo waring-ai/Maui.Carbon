@@ -354,7 +354,7 @@ public class FormsConformanceTests
     public void Expandable_search_magnifier_is_an_expander_that_reports_its_state()
     {
         var search = new CdsSearch { Label = "Search clusters", IsExpandable = true };
-        var magnifier = Private.Field<CdsFieldIconButton>(search, "_collapsed");
+        var magnifier = Private.Field<CdsPart<CdsFieldIconButton>>(search, "_collapsed").View!;
         Assert.Equal(CdsAccessibilityRole.Expander, magnifier.HitTarget.Role);
         Assert.False(magnifier.HitTarget.IsExpanded);
         search.IsExpanded = true;

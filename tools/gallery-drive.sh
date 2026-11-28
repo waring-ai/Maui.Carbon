@@ -13,13 +13,23 @@
 # it are skipped. Must run outside any sandbox with window-server access.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-DIR="${CARBON_DRIVE_DIR:-$PWD/out/drive}"
+# tools/relay-drive.sh sets CARBON_DRIVE_APP=relay: the same commands, against Relay (its own directory, out/relay-drive).
+APP="${CARBON_DRIVE_APP:-gallery}"
+case "$APP" in
+  gallery) NAME=Maui.Carbon.Gallery; LABEL=gallery; DEFAULT_DIR="$PWD/out/drive"
+    CATALYST_ONLY=(-p:TargetFrameworks=net11.0-maccatalyst) ;;
+  # Relay.Core targets plain net11.0, so narrow the app and the library rather than every project's TargetFrameworks.
+  relay) NAME=Maui.Carbon.Relay; LABEL=Relay; DEFAULT_DIR="$PWD/out/relay-drive"
+    CATALYST_ONLY=(-p:CarbonAppTargetFrameworks=net11.0-maccatalyst -p:CarbonLibraryTargetFrameworks=net11.0-maccatalyst) ;;
+  *) echo "CARBON_DRIVE_APP must be gallery or relay" >&2; exit 2 ;;
+esac
+DIR="${CARBON_DRIVE_DIR:-$DEFAULT_DIR}"
 TIMEOUT="${CARBON_DRIVE_TIMEOUT:-60}"
 
 running() { [[ -f "$DIR/ready" ]] && kill -0 "$(cat "$DIR/ready")" 2>/dev/null; }
 
 send() {
-  running || { echo "the gallery is not running in drive mode (tools/gallery-drive.sh start)" >&2; return 1; }
+  running || { echo "the $LABEL is not running in drive mode ($0 start)" >&2; return 1; }
   mkdir -p "$DIR/in" "$DIR/out"
   local id result
   id="$(date +%Y%m%d%H%M%S)-$$-$RANDOM"
@@ -27,7 +37,7 @@ send() {
   result="$DIR/out/$id.txt"
   local end=$((SECONDS + TIMEOUT))
   while [[ ! -f "$result" ]]; do
-    if ! running && [[ ! -f "$result" ]]; then echo "the gallery quit" >&2; return 1; fi
+    if ! running && [[ ! -f "$result" ]]; then echo "the $LABEL quit" >&2; return 1; fi
     (( SECONDS < end )) || { echo "no answer in ${TIMEOUT}s (CARBON_DRIVE_TIMEOUT)" >&2; return 1; }
     sleep 0.1
   done
@@ -53,21 +63,21 @@ start() {
       *) echo "unknown option $1" >&2; return 2 ;;
     esac
   done
-  local app="samples/Maui.Carbon.Gallery/bin/$config/net11.0-maccatalyst/maccatalyst-arm64/Maui.Carbon.Gallery.app"
+  local app="samples/$NAME/bin/$config/net11.0-maccatalyst/maccatalyst-arm64/$NAME.app"
   stop
   if [[ $build == 1 ]]; then
     # Mac Catalyst only, so the build also works where the iOS workload is not installed.
-    dotnet build samples/Maui.Carbon.Gallery -c "$config" -f net11.0-maccatalyst -r maccatalyst-arm64 \
-      -p:TargetFrameworks=net11.0-maccatalyst -v:minimal -clp:NoSummary || return 1
+    dotnet build "samples/$NAME" -c "$config" -f net11.0-maccatalyst -r maccatalyst-arm64 "${CATALYST_ONLY[@]}" \
+      -v:minimal -clp:NoSummary || return 1
   fi
   [[ -d "$app" ]] || { echo "no app at $app (add --build)" >&2; return 1; }
   rm -rf "$DIR"; mkdir -p "$DIR"
   open -n --env CARBON_DRIVE_DIR="$DIR" "$app"
   for _ in $(seq 1 300); do
-    if running; then echo "gallery running in drive mode (pid $(cat "$DIR/ready")), screenshots in $DIR/shots"; return 0; fi
+    if running; then echo "$LABEL running in drive mode (pid $(cat "$DIR/ready")), screenshots in $DIR/shots"; return 0; fi
     sleep 0.1
   done
-  echo "the gallery did not start drive mode in 30s" >&2; return 1
+  echo "the $LABEL did not start drive mode in 30s" >&2; return 1
 }
 
 case "${1:-}" in

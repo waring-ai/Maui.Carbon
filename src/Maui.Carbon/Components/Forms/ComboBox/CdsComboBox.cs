@@ -16,16 +16,24 @@ public partial class CdsComboBox : CdsListBox
     /// <summary>The native text entry inside the field.</summary>
     protected readonly CdsNativeEntry Entry = new();
 
-    readonly CdsListBoxIconButton _clear = new(CdsIconName.Close, 13) { IsVisible = false, Margin = new Thickness(0, 0, 5, 0) };
+    // Built with the first text: most combo boxes on a page are empty. Null while the base constructor applies the first visuals.
+    readonly CdsPart<CdsListBoxIconButton> _clear;
+    bool _clearDimmed;
     bool _syncing;
     bool _customCommit;
 
     /// <summary>Creates a medium combo box.</summary>
     public CdsComboBox()
     {
-        _clear.Description = "Clear selected item";
-        _clear.Clicked += (_, _) => Clear();
-        Chrome.Trailing.Insert(Chrome.Trailing.Count - 1, _clear);
+        _clear = new(() =>
+        {
+            var clear = new CdsListBoxIconButton(CdsIconName.Close, 13)
+            {
+                Margin = new Thickness(0, 0, 5, 0), Description = "Clear selected item", Dimmed = _clearDimmed, IsEnabled = IsEnabled,
+            };
+            clear.Clicked += (_, _) => Clear();
+            return clear;
+        }, clear => CdsParts.InsertBefore(Chrome.Trailing, clear, ChevronHost));
 
         Entry.TextChanged += OnEntryTextChanged;
         Entry.Completed += (_, _) => OnEntryCompleted();
@@ -203,7 +211,9 @@ public partial class CdsComboBox : CdsListBox
         Entry.IsEnabled = IsEnabled;
         SetColor(Entry, Microsoft.Maui.Controls.Entry.TextColorProperty, CdsListBoxTokens.FieldText(disabled));
         SetColor(Entry, Microsoft.Maui.Controls.Entry.PlaceholderColorProperty, disabled ? CdsColorKeys.TextDisabled : CdsColorKeys.TextPlaceholder);
-        _clear.Dimmed = disabled || readOnly;
-        _clear.IsEnabled = IsEnabled;
+        _clearDimmed = disabled || readOnly;
+        if (_clear?.View is not { } clear) return;
+        clear.Dimmed = _clearDimmed;
+        clear.IsEnabled = IsEnabled;
     }
 }

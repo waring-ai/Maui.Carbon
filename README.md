@@ -136,10 +136,16 @@ Check a change by hand from a script: `tools/gallery-drive.sh start` launches th
 `-c Release` build, or add `--build`), then `tools/gallery-drive.sh 'open forms-dropdown' 'tap @CdsDropdown [2]' 'key down'
 'key enter' 'shot picked'` opens pages, taps, hovers, focuses, presses keys, types and scrolls, and saves screenshots to
 `out/drive/shots` or dumps the visual tree; the app stays open between calls (`help` lists the commands, `stop` quits).
+`tools/relay-drive.sh` does the same for Relay (`out/relay-drive/shots`), with `open issues`, `open issue ATL-138`, `panel
+notifications`, `about`, `back`, `login` and `signin` on top (opening a screen signs in first).
 Profile every gallery page: `tools/profile-gallery.sh` walks the sidebar under dotTrace's Timeline mode and writes
 `out/profile/<time>/walk-report.md` (slowest pages, longest main-thread stalls, allocations, native views per Carbon control) and `trace/gallery-walk.dtt`;
 `--profiler none` for unprofiled timings, `--help` for filters and passes. dotTrace's Sampling mode and dotMemory
 (`--profiler sampling|memory`) currently lose the Mac Catalyst app right after start-up and collect nothing.
+`tools/profile-relay.sh` walks Relay the same way (same options and report): sign-in, every screen, then the header
+panels and modals (`--category Screens|Overlays`); `--passes 2` shows what revisiting a kept screen costs.
+Both build Mac Catalyst only, so they need no iOS workload; the walk and drive engines both apps compile are in
+`samples/Shared/Diagnostics`.
 Exercise Relay to catch framework faults (every screen, state, theme and window size; layout overflow, contrast, leaks,
 UI hangs, crashes, every logged warning attributed to the step that caused it, and a "Carbon metrics" section naming the
 components that draw, lay out, re-apply visuals or rebuild the most and what keeps drawing on a settled screen):

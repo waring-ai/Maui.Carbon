@@ -6,6 +6,12 @@ internal static class SkeletonTextModel
     /// <summary>The fixed repeating widths of paragraph lines, in percent (Carbon randomizes them; this keeps output stable).</summary>
     static readonly double[] s_paragraphPattern = [100, 85, 95, 75, 90];
 
+    /// <summary>Space between lines: 8.</summary>
+    public const double LineSpacing = CdsSpacing.Spacing03;
+
+    /// <summary>The height of <paramref name="lines"/> lines of <paramref name="lineHeight"/>, 8 apart.</summary>
+    public static double Height(int lines, double lineHeight) => lines <= 0 ? 0 : lines * lineHeight + (lines - 1) * LineSpacing;
+
     /// <summary>Bar height: 16, or 24 for headings.</summary>
     public static double LineHeight(bool heading) => heading ? 24 : 16;
 
@@ -53,7 +59,8 @@ public class CdsSkeletonText : CdsControl
         nameof(WidthPercent), typeof(double), typeof(CdsSkeletonText), 100d,
         coerceValue: static (_, v) => Math.Clamp((double)v, 0, 100), propertyChanged: OnChanged);
 
-    readonly VerticalStackLayout _lines = new() { Spacing = CdsSpacing.Spacing03 };
+    // Every line in one drawn view (one native view, where a line built from views cost four).
+    readonly CdsShimmerLines _lines = new();
 
     /// <summary>Creates a full-width single-line skeleton.</summary>
     public CdsSkeletonText()
@@ -95,22 +102,8 @@ public class CdsSkeletonText : CdsControl
         set => SetValue(WidthPercentProperty, value);
     }
 
-    void Rebuild()
-    {
-        _lines.Children.Clear();
-        var height = SkeletonTextModel.LineHeight(IsHeading);
-        foreach (var fraction in SkeletonTextModel.LineFractions(IsParagraph, LineCount, WidthPercent))
-        {
-            var row = new Grid { HeightRequest = height };
-            if (fraction < 1)
-            {
-                row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(Math.Max(fraction, 0.0001), GridUnitType.Star)));
-                row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - fraction, GridUnitType.Star)));
-            }
-            row.Add(new CdsShimmerView { HeightRequest = height }, 0);
-            _lines.Children.Add(row);
-        }
-    }
+    void Rebuild() =>
+        _lines.SetLines(SkeletonTextModel.LineFractions(IsParagraph, LineCount, WidthPercent), SkeletonTextModel.LineHeight(IsHeading));
 
     static void OnChanged(BindableObject b, object? o, object? n) => ((CdsSkeletonText)b).Rebuild();
 }

@@ -13,7 +13,6 @@ public class CdsSelectableTag : CdsTag
         propertyChanged: static (b, _, n) => ((CdsSelectableTag)b).OnSelectedChanged((bool)n));
 
     CdsHitTarget? _hit;
-    CdsIcon _iconView = null!;
     CdsText _labelView = null!;
     CdsFocusRingSlot _ring = null!;
 
@@ -48,7 +47,7 @@ public class CdsSelectableTag : CdsTag
     /// <inheritdoc/>
     protected override View BuildChrome(Border pill)
     {
-        CdsTagParts.Rebuild(pill, Row, out _iconView, out _labelView);
+        CdsTagParts.Rebuild(pill, Row, out _labelView);
         AutomationProperties.SetExcludedWithChildren(pill, true);
         pill.InputTransparent = true;
         var hit = CreateHitTarget(CdsAccessibilityRole.ToggleButton);
@@ -70,13 +69,13 @@ public class CdsSelectableTag : CdsTag
     /// <inheritdoc/>
     protected override void ApplyVisuals()
     {
-        if (_iconView is null) return;
+        if (_labelView is null) return;
         var v = CdsInteractiveTagTokens.Selectable(IsSelected, State);
         SetColor(Pill, BackgroundColorProperty, v.Background);
         SetBrush(Pill, Border.StrokeProperty, v.Border);
         Pill.StrokeThickness = 1;
         SetColor(_labelView, Label.TextColorProperty, v.Foreground);
-        SetColor(_iconView, CdsIcon.ColorProperty, v.Foreground);
+        if (IconView is { } icon) SetColor(icon, CdsIcon.ColorProperty, v.Foreground);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
         if (_hit is not null)
         {

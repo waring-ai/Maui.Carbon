@@ -29,6 +29,8 @@ public partial class App : Application
         }
         RouteSnapshotRunner.AttachIfRequested(window, _services);
         ExerciseRunner.AttachIfRequested(window, _services);
+        RelayWalk.AttachIfRequested(window, _services);
+        RelayDrive.AttachIfRequested(window, _services);
         return window;
     }
 }

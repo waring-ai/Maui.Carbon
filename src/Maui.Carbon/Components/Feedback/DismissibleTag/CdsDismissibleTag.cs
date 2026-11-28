@@ -22,7 +22,6 @@ public class CdsDismissibleTag : CdsTag
     readonly CdsIcon _closeIcon = new(CdsIconName.Close, 16) { InputTransparent = true };
     Grid? _grid;
     CdsHitTarget? _closeHit;
-    CdsIcon _iconView = null!;
     CdsText _labelView = null!;
     bool _closeHover;
 
@@ -62,7 +61,7 @@ public class CdsDismissibleTag : CdsTag
     /// <inheritdoc/>
     protected override View BuildChrome(Border pill)
     {
-        var grid = CdsTagParts.Rebuild(pill, Row, out _iconView, out _labelView, withDecorator: true);
+        var grid = CdsTagParts.Rebuild(pill, Row, out _labelView, withDecorator: true);
         _grid = grid;
         AutomationProperties.SetExcludedWithChildren(_hoverCircle, true);
 
@@ -86,13 +85,13 @@ public class CdsDismissibleTag : CdsTag
     /// <inheritdoc/>
     protected override void ApplyVisuals()
     {
-        if (_iconView is null) return;
+        if (_labelView is null) return;
         var v = CurrentVisuals;
         SetColor(Pill, BackgroundColorProperty, v.Background);
         SetBrush(Pill, Border.StrokeProperty, v.Border);
         Pill.StrokeThickness = v.Border is null ? 0 : 1;
         SetColor(_labelView, Label.TextColorProperty, v.Foreground);
-        SetColor(_iconView, CdsIcon.ColorProperty, v.Foreground);
+        if (IconView is { } icon) SetColor(icon, CdsIcon.ColorProperty, v.Foreground);
         ApplyDecoratorColor(v.Foreground);
 
         var close = CdsInteractiveTagTokens.Close(Type, _closeHover, Is(CdsInteractionState.Disabled));

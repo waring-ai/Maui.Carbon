@@ -38,6 +38,24 @@ public class SkeletonTextTests
     }
 
     [Fact]
+    public void Lines_are_8_apart()
+    {
+        Assert.Equal(16, SkeletonTextModel.Height(1, 16));
+        Assert.Equal(3 * 16 + 2 * 8, SkeletonTextModel.Height(3, 16));
+        Assert.Equal(0, SkeletonTextModel.Height(0, 16));
+    }
+
+    [Fact]
+    public void Every_line_is_drawn_in_one_view_as_high_as_the_lines()
+    {
+        var text = new CdsSkeletonText { IsParagraph = true, LineCount = 4 };
+        var lines = Assert.Single(text.GetVisualTreeDescendants().OfType<GraphicsView>());
+        Assert.Equal(4 * 16 + 3 * 8, lines.HeightRequest);
+        text.IsHeading = true;
+        Assert.Equal(4 * 24 + 3 * 8, lines.HeightRequest);
+    }
+
+    [Fact]
     public void Properties_can_be_set_without_a_platform()
     {
         var text = new CdsSkeletonText { IsHeading = true, WidthPercent = 55 };

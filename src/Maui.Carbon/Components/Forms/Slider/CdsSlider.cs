@@ -84,11 +84,10 @@ public partial class CdsSlider : CdsControl
         _track.SizeChanged += (_, _) => UpdateThumbs();
         Unloaded += (_, _) => DisposeTooltips();
 
-        _container.Add(_lowerBox, 0);
+        // The value boxes join the row the first time they show (not with HideTextInput; the upper one only for a range).
         _container.Add(_minText, 1);
         _container.Add(_track, 2);
         _container.Add(_maxText, 3);
-        _container.Add(_upperBox, 4);
         _root.Add(_label, 0, 0);
         _root.Add(_container, 0, 1);
         _root.Add(_message, 0, 2);
@@ -196,8 +195,12 @@ public partial class CdsSlider : CdsControl
         _label.IsVisible = !HideLabel && !string.IsNullOrEmpty(Label);
         _upperWrap.IsVisible = IsRange;
         var boxes = !HideTextInput;
-        _lowerBox.IsVisible = boxes;
-        _upperBox.IsVisible = boxes && IsRange;
+        CdsParts.SetShown(_lowerBox, boxes, box => CdsParts.InsertBefore(_container, box, _minText));
+        CdsParts.SetShown(_upperBox, boxes && IsRange, box =>
+        {
+            Grid.SetColumn(box, 4);
+            _container.Add(box);
+        });
         if (IsRange)
         {
             Grid.SetColumn(_lowerBox, 0);

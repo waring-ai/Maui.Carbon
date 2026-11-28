@@ -14,9 +14,11 @@ public class TagDecoratorTests
         var tag = new CdsTag("Summarized", CdsTagType.Blue) { Decorator = label };
         Assert.Equal(CdsAILabelSize.Sm, label.Size);
         Assert.Equal(CdsAILabelKind.Inline, label.Kind);
+        // [label][decorator]: a tag without an icon builds none.
         var row = RowOf(tag).Children;
-        Assert.Equal(3, row.Count);
-        Assert.Same(label, row[2]);
+        Assert.Equal(2, row.Count);
+        Assert.IsType<CdsText>(row[0]);
+        Assert.Same(label, row[1]);
         Assert.Equal(new Thickness(1, 0, 0, 0), label.Margin);
     }
 
@@ -24,7 +26,7 @@ public class TagDecoratorTests
     public void A_read_only_tag_drops_a_decorator_that_is_not_an_ai_label_as_carbon_does()
     {
         var tag = new CdsTag("Summarized") { Decorator = new BoxView() };
-        Assert.Equal(2, RowOf(tag).Children.Count);
+        Assert.Single(RowOf(tag).Children);
     }
 
     [Fact]
@@ -73,9 +75,9 @@ public class TagDecoratorTests
         var tag = new CdsTag("Summarized");
         tag.Decorator = new CdsAILabel();
         tag.Decorator = new CdsAILabel();
-        Assert.Equal(3, RowOf(tag).Children.Count);
-        tag.Decorator = null;
         Assert.Equal(2, RowOf(tag).Children.Count);
+        tag.Decorator = null;
+        Assert.Single(RowOf(tag).Children);
 
         var dismissible = new CdsDismissibleTag("Region");
         var before = GridOf(dismissible).Children.Count;

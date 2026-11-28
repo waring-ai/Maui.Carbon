@@ -144,7 +144,8 @@ public CdsButtonKind Kind
 - Star columns in an auto-sized parent can under-measure children and truncate labels. For "equal widths sized to the
   widest child" (segmented controls, button sets) use `CdsEqualWidthRow` (Foundation).
 - Views switched often and costly to build (app screens, large panes) go in a `CdsDeck` (Foundation), not a Grid of
-  views toggled with `IsVisible`.
+  views toggled with `IsVisible`. Content that is often never shown (later wizard steps, on-demand panels, empty and
+  error states) goes in a `CdsLazyView` (Foundation): it builds its `DataTemplate` the first time it shows.
 - A control sets its own `HorizontalOptions` only as a constructor default, never when it rebuilds: a rebuild runs
   again after XAML applied the app's attributes and would overwrite them. To fill the width it is offered (fluid sets,
   equally spaced steps, fluid fields), call `SetChrome(chrome, fillsWidth: true)`; the app's alignment and
@@ -185,6 +186,17 @@ public CdsButtonKind Kind
   `.View`, which is null until then. A focus ring is a `CdsFocusRingSlot`: set `IsActive`, never add a hidden
   `CdsFocusRing`. A part read from `ApplyVisuals` can still be null there, because the base constructor applies the
   first visuals before the derived constructor has created it.
+- A view a control must keep as a field (a protected member of a public class, say) but most instances never show joins
+  its layout through `CdsParts.SetShown` instead of sitting in the tree hidden: it is placed the first time it shows,
+  and taken out again if it is hidden before it has native views. Object initializers run after the constructor, so a
+  part the constructor shows by default and `HideTextInput = true` hides would otherwise stay in the tree.
+- A transient state during setup can build a part (a number input is out of range until its `Max` is set). A control
+  that knows it drops such parts before its native views exist: `CdsFieldChrome` releases a hidden status icon and an
+  inactive ring in `OnHandlerChanging` (`CdsPart.ReleaseHidden`, `CdsFocusRingSlot.ReleaseInactive`).
+- `tools/gallery-drive.sh` drives a running gallery (`tools/relay-drive.sh` Relay): `dump @Type [n]` marks hidden views
+  `(hidden)`, which finds what a control keeps in the tree without showing it; `shot` checks the result.
+  `tools/profile-relay.sh` is the gallery walk for Relay: an app's own screens show costs the gallery's one-control pages
+  do not (a whole frame built at sign-in, panels built before they open).
 - A view whose size cannot depend on its content (a fixed-height row that fills its list) should be a measure
   boundary: MAUI passes a child's measure invalidation up the native tree until it reaches a view with a fixed layout
   constraint, and every ancestor it passes re-measures all its children. The side nav's lists override

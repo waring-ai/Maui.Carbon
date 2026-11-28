@@ -33,6 +33,36 @@ public class HeaderPanelTests
     }
 
     [Fact]
+    public void The_body_joins_the_panel_the_first_time_it_opens_and_stays()
+    {
+        var body = new Label { Text = "Notifications" };
+        var panel = new CdsHeaderPanel { Body = body };
+        Assert.Null(body.Parent);
+        Assert.False(panel.IsBodyAttached);
+
+        panel.IsExpanded = true;
+        Assert.True(panel.IsBodyAttached);
+        Assert.NotNull(body.Parent);
+
+        panel.IsExpanded = false;
+        Assert.True(panel.IsBodyAttached);
+
+        var next = new Label { Text = "Help" };
+        panel.Body = next;
+        Assert.True(panel.IsBodyAttached);
+        Assert.Null(body.Parent);
+    }
+
+    [Fact]
+    public void A_panel_opened_before_it_has_a_body_attaches_the_body_at_once()
+    {
+        var panel = new CdsHeaderPanel { IsExpanded = true };
+        var body = new Label { Text = "Profile" };
+        panel.Body = body;
+        Assert.True(panel.IsBodyAttached);
+    }
+
+    [Fact]
     public void Switcher_items_follow_the_panel_state()
     {
         var item = new CdsSwitcherItem("Storage");

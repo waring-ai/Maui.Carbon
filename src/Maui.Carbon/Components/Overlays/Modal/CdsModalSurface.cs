@@ -188,7 +188,7 @@ internal sealed class CdsModalSurface : Grid
         SetAi(false);
         if (_host is not null) _host.SizeChanged -= OnHostSizeChanged;
         _host = null;
-        _panel.Release();
+        _panel.ReleaseClosed();
     }
 
     void OnHostSizeChanged(object? sender, EventArgs e) => ApplyViewport();

@@ -39,6 +39,17 @@ internal sealed class CdsPart<T> where T : View
         return view;
     }
 
+    /// <summary>
+    /// Drops a part that was built and hidden again, as if it had never been built (the next <see cref="Ensure"/> builds a
+    /// new one). For a control whose setup passed through a state that showed the part before it had native views.
+    /// </summary>
+    public void ReleaseHidden()
+    {
+        if (View is not { IsVisible: false } view) return;
+        (view.Parent as Layout)?.Remove(view);
+        View = null;
+    }
+
     /// <summary>Whether the part shows. Setting it to true builds the part; setting it to false leaves an unbuilt part unbuilt.</summary>
     public bool IsVisible
     {
@@ -70,6 +81,20 @@ internal static class CdsParts
             return;
         }
         layout.Children.Add(view);
+    }
+
+    /// <summary>
+    /// Shows or hides <paramref name="view"/>, which joins its layout (through <paramref name="place"/>) only the first time
+    /// it shows: a hidden view in the tree still costs its handler and native views. For views a control keeps as fields
+    /// (or exposes) that most instances never show.
+    /// </summary>
+    public static void SetShown(View view, bool show, Action<View> place)
+    {
+        if (show && view.Parent is null) place(view);
+        // Hidden before it has native views (an object initializer hiding what the constructor showed), it leaves the tree
+        // again; once it has them it keeps them.
+        else if (!show && view.Handler is null && view.Parent is Layout parent) parent.Remove(view);
+        view.IsVisible = show;
     }
 
     /// <summary>Inserts <paramref name="view"/> into <paramref name="layout"/> just after <paramref name="anchor"/>, or at the start when it is not there.</summary>

@@ -27,8 +27,11 @@ public partial class CdsMultiSelect : CdsListBox
 
     readonly SelectionSet _selection = new();
     readonly CdsListBoxSelectionTag _tag = new() { IsVisible = false, Margin = new Thickness(0, 0, CdsSpacing.Spacing03, 0) };
-    readonly CdsListBoxIconButton _clearText = new(CdsIconName.Close, 13) { IsVisible = false, Margin = new Thickness(0, 0, 5, 0) };
+    // Built with the first filter text: most multi-selects are never filtered. Null while the base constructor applies the first visuals.
+    readonly CdsPart<CdsListBoxIconButton> _clearText;
+    bool _clearDimmed;
     readonly CdsHitTarget _hit;
+    Grid? _input;
     List<object?> _snapshot = [];
     INotifyCollectionChanged? _observed;
     bool _syncing;
@@ -44,13 +47,16 @@ public partial class CdsMultiSelect : CdsListBox
         _tag.Description = "Clear all selected items";
         _tag.Cleared += (_, _) => ClearSelection();
         _tag.BodyTapped += (_, _) => ToggleFromPointer();
-        _clearText.Description = "Clear filter";
-        _clearText.Clicked += (_, _) =>
+        _clearText = new(() =>
         {
-            Entry.Text = string.Empty;
-            Entry.Focus();
-        };
-        Chrome.Trailing.Insert(Chrome.Trailing.Count - 1, _clearText);
+            var clear = new CdsListBoxIconButton(CdsIconName.Close, 13) { Margin = new Thickness(0, 0, 5, 0), Description = "Clear filter", Dimmed = _clearDimmed };
+            clear.Clicked += (_, _) =>
+            {
+                Entry.Text = string.Empty;
+                Entry.Focus();
+            };
+            return clear;
+        }, clear => CdsParts.InsertBefore(Chrome.Trailing, clear, ChevronHost));
 
         Entry.TextChanged += OnFilterTextChanged;
         Entry.Completed += (_, _) => OnEntryCompleted();
@@ -61,7 +67,8 @@ public partial class CdsMultiSelect : CdsListBox
         input.Add(_tag, 0);
         input.Add(ValueText, 1);
         input.Add(_hit, 1);
-        input.Add(Entry, 1);
+        // The filter entry joins the field the first time it is filterable: most multi-selects never are.
+        _input = input;
         BuildField(input, _hit);
         UpdateChrome();
     }
@@ -224,6 +231,7 @@ public partial class CdsMultiSelect : CdsListBox
     void OnFilterableChanged()
     {
         var filterable = IsFilterable;
+        if (filterable && Entry.Parent is null) _input!.Add(Entry, 1);
         Entry.IsVisible = filterable;
         ValueText.IsVisible = !filterable;
         _hit.IsVisible = !filterable;
@@ -288,6 +296,7 @@ public partial class CdsMultiSelect : CdsListBox
         _tag.Muted = disabled;
         _tag.IsReadOnly = readOnly;
         _tag.IsEnabled = IsEnabled;
-        _clearText.Dimmed = disabled || readOnly;
+        _clearDimmed = disabled || readOnly;
+        if (_clearText?.View is { } clear) clear.Dimmed = _clearDimmed;
     }
 }

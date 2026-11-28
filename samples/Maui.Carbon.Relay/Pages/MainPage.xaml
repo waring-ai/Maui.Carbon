@@ -9,7 +9,6 @@
              xmlns:vm="clr-namespace:Maui.Carbon.Relay.ViewModels;assembly=Maui.Carbon.Relay.Core"
              xmlns:models="clr-namespace:Maui.Carbon.Relay.Models;assembly=Maui.Carbon.Relay.Core"
              xmlns:p="clr-namespace:Maui.Carbon.Relay.Presentation"
-             xmlns:views="clr-namespace:Maui.Carbon.Relay.Views"
              x:Class="Maui.Carbon.Relay.Pages.MainPage"
              x:DataType="vm:ShellViewModel"
              Title="Relay">
@@ -79,15 +78,8 @@
 
             <cds:CdsUIShell.HeaderPanel>
                 <cds:CdsHeaderPanel x:Name="Panel" IsExpanded="{Binding IsPanelOpen}" ClosesOnOutsideTap="True" Label="Panel">
-                    <Grid>
-                        <views:NotificationsPanel IsVisible="{Binding IsNotificationsOpen}" />
-                        <cds:CdsSwitcher x:Name="ProjectSwitcher" Label="Switch project" IsVisible="{Binding IsSwitcherOpen}" />
-                        <views:AccountPanel IsVisible="{Binding IsAccountOpen}" />
-                        <!-- The wrapper keeps IsVisible bound to the shell; the panel itself binds to the assistant. -->
-                        <ContentView IsVisible="{Binding IsAssistantOpen}">
-                            <views:AssistantPanel BindingContext="{Binding Assistant}" />
-                        </ContentView>
-                    </Grid>
+                    <!-- MainPage builds each panel the first time it opens: a hidden one would still get its native views. -->
+                    <Grid x:Name="PanelHost" />
                 </cds:CdsHeaderPanel>
             </cds:CdsUIShell.HeaderPanel>
         </cds:CdsUIShell>

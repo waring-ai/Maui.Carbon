@@ -20,12 +20,14 @@ public partial class CdsSearch : CdsControl
     /// <summary>The magnifier at the start of the field.</summary>
     protected readonly CdsIcon Magnifier = new(CdsIconName.Search, 16);
 
-    readonly CdsIcon _fluidMagnifier = new(CdsIconName.Search, 16) { IsVisible = false, VerticalOptions = LayoutOptions.End, Margin = new Thickness(CdsSpacing.Spacing03, 0, 0, 13), InputTransparent = true };
+    // The clear button, the fluid magnifier and the collapsed magnifier are built the first time they show: most searches
+    // are empty, not fluid and not expandable. Null while the base constructor applies the first visuals.
+    readonly CdsPart<CdsIcon> _fluidMagnifier;
     readonly Grid _root = new();
     readonly Grid _input = new() { ColumnSpacing = 0 };
-    readonly CdsFieldIconButton _clear = new(CdsIconName.Close, CdsFieldButtonKind.Search) { IsVisible = false };
+    readonly CdsPart<CdsFieldIconButton> _clear;
     // The collapsed magnifier is a disclosure (aria-expanded): it reports "collapsed" until it expands into the field.
-    readonly CdsFieldIconButton _collapsed = new(CdsIconName.Search, CdsFieldButtonKind.Plain) { IsVisible = false, Role = CdsAccessibilityRole.Expander };
+    readonly CdsPart<CdsFieldIconButton> _collapsed;
 
     /// <summary>Creates a medium search field.</summary>
     public CdsSearch()
@@ -36,8 +38,26 @@ public partial class CdsSearch : CdsControl
         _input.Add(Entry, 1);
         Magnifier.InputTransparent = true;
         Chrome.Input = _input;
-        Chrome.Trailing.Add(_clear);
-        Chrome.Trailing.Add(_fluidMagnifier);
+        _clear = new(() =>
+        {
+            var clear = new CdsFieldIconButton(CdsIconName.Close, CdsFieldButtonKind.Search);
+            clear.Clicked += (_, _) => Clear();
+            return clear;
+        }, clear =>
+        {
+            CdsParts.InsertBefore(Chrome.Trailing, clear, _fluidMagnifier!.View);
+            SyncClear(clear);
+        });
+        _fluidMagnifier = new(static () => new CdsIcon(CdsIconName.Search, 16)
+        {
+            VerticalOptions = LayoutOptions.End, Margin = new Thickness(CdsSpacing.Spacing03, 0, 0, 13), InputTransparent = true,
+        }, magnifier => Chrome.Trailing.Add(magnifier));
+        _collapsed = new(() =>
+        {
+            var collapsed = new CdsFieldIconButton(CdsIconName.Search, CdsFieldButtonKind.Plain) { Role = CdsAccessibilityRole.Expander, IsEnabled = IsEnabled };
+            collapsed.Clicked += (_, _) => IsExpanded = true;
+            return collapsed;
+        }, collapsed => _root.Add(collapsed));
         Chrome.FluidLayoutChanged += (_, _) => UpdateLayout();
 
         Entry.TextChanged += OnEntryTextChanged;
@@ -46,12 +66,9 @@ public partial class CdsSearch : CdsControl
         {
             if (IsExpandable && string.IsNullOrEmpty(Text)) IsExpanded = false;
         };
-        _clear.Clicked += (_, _) => Clear();
-        _collapsed.Clicked += (_, _) => IsExpanded = true;
         TrackFocus(Entry);
 
         _root.Add(Chrome);
-        _root.Add(_collapsed);
         SetChrome(_root);
         UpdateLayout();
     }
@@ -99,7 +116,7 @@ public partial class CdsSearch : CdsControl
         if (IsExpandable && IsExpanded)
         {
             IsExpanded = false;
-            Dispatcher.Dispatch(() => _collapsed.Focus());
+            Dispatcher.Dispatch(() => _collapsed.View?.Focus());
             return true;
         }
         return false;
@@ -117,9 +134,9 @@ public partial class CdsSearch : CdsControl
         // Disabled hides the placeholder: it takes the field color.
         SetColor(Entry, Microsoft.Maui.Controls.Entry.PlaceholderColorProperty, disabled ? CdsColorKeys.Field01 : CdsColorKeys.TextPlaceholder);
         SetColor(Magnifier, CdsIcon.ColorProperty, disabled ? CdsColorKeys.IconOnColorDisabled : CdsColorKeys.IconSecondary);
-        SetColor(_fluidMagnifier, CdsIcon.ColorProperty, disabled ? CdsColorKeys.IconDisabled : CdsColorKeys.IconSecondary);
-        _clear.IsEnabled = IsEnabled;
-        _collapsed.IsEnabled = IsEnabled;
+        if (_fluidMagnifier?.View is { } magnifier) SetColor(magnifier, CdsIcon.ColorProperty, disabled ? CdsColorKeys.IconDisabled : CdsColorKeys.IconSecondary);
+        if (_clear?.View is { } clear) clear.IsEnabled = IsEnabled;
+        if (_collapsed?.View is { } collapsed) collapsed.IsEnabled = IsEnabled;
     }
 
     /// <summary>Re-applies sizes, texts and accessibility after a property change.</summary>
@@ -133,13 +150,15 @@ public partial class CdsSearch : CdsControl
         Chrome.DisabledRuleColorKey = fluid ? CdsColorKeys.BorderSubtle01 : null;
         Chrome.IsVisible = expanded;
         _collapsed.IsVisible = !expanded;
-        _collapsed.SetSize(height, height);
-        _collapsed.Icon = Icon;
-        _collapsed.Description = Label;
-        _collapsed.IsExpanded = IsExpandable && !fluid ? expanded : null;
-        _clear.SetSize(height, height);
-        _clear.Description = CloseButtonLabel;
+        if (_collapsed.View is { } magnifierButton)
+        {
+            magnifierButton.SetSize(height, height);
+            magnifierButton.Icon = Icon;
+            magnifierButton.Description = Label;
+            magnifierButton.IsExpanded = IsExpandable && !fluid ? expanded : null;
+        }
         _clear.IsVisible = expanded && !string.IsNullOrEmpty(Text);
+        if (_clear.View is { } clear) SyncClear(clear);
 
         // The field pads its content by 16; the magnifier column and the clear button take their own square.
         // Fluid: no leading magnifier; the label floats in the field and the magnifier ends the row.
@@ -147,7 +166,7 @@ public partial class CdsSearch : CdsControl
         _input.ColumnDefinitions[0].Width = new GridLength(fluid ? 0 : height);
         Magnifier.IsVisible = !fluid;
         _fluidMagnifier.IsVisible = fluid;
-        _fluidMagnifier.Icon = Icon;
+        if (_fluidMagnifier.View is { } magnifier) magnifier.Icon = Icon;
         Chrome.Label = fluid ? Label : null;
         Chrome.Trailing.Margin = fluid ? new Thickness(0) : new Thickness(0, 0, -CdsSpacing.Spacing05, 0);
         Chrome.Trailing.VerticalOptions = fluid ? LayoutOptions.End : LayoutOptions.Fill;
@@ -163,6 +182,14 @@ public partial class CdsSearch : CdsControl
 
         SemanticProperties.SetDescription(Entry, Label);
         RefreshVisuals();
+    }
+
+    void SyncClear(CdsFieldIconButton clear)
+    {
+        var height = IsFluidMode ? CdsSize.Md.Height() : Size.Height();
+        clear.SetSize(height, height);
+        clear.Description = CloseButtonLabel;
+        clear.IsEnabled = IsEnabled;
     }
 
     void OnTextPropertyChanged(string? text)

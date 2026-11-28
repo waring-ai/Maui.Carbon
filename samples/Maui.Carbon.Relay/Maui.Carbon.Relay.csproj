@@ -47,4 +47,9 @@
     <ProjectReference Include="..\Maui.Carbon.Relay.Core\Maui.Carbon.Relay.Core.csproj" />
   </ItemGroup>
 
+  <!-- The walk and drive engines (tools/profile-*.sh, tools/*-drive.sh), shared by the sample apps. -->
+  <ItemGroup>
+    <Compile Include="..\Shared\Diagnostics\*.cs" Link="Diagnostics\%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

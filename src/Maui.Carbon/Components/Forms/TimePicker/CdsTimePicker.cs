@@ -63,8 +63,6 @@ public partial class CdsTimePicker : CdsControl
         TimeZones.CollectionChanged += (_, _) => UpdateChrome();
 
         _row.Add(Chrome);
-        _row.Add(PeriodSelect);
-        _row.Add(ZoneSelect);
         // In the default layout only: the fluid group draws its own message.
         _message = new(static () => new CdsText { TypeStyle = CdsTypeStyle.HelperText01, Tone = CdsTextTone.Helper, Margin = new Thickness(0, CdsSpacing.Spacing02, 0, 0) },
             message => { if (!_fluidBuilt) _root.Add(message, 0, 2); });
@@ -256,11 +254,13 @@ public partial class CdsTimePicker : CdsControl
             _fluidBuilt = false;
             _fluidRow.Children.Clear();
             _row.Add(Chrome);
-            _row.Add(PeriodSelect);
-            _row.Add(ZoneSelect);
             BuildDefaultRoot();
             SetChrome(_root, fillsWidth: false);
         }
+        if (fluid) return;
+        // The selects join the row the first time they show: most time pickers have no zone, and 24-hour ones no period.
+        if (PeriodSelect.IsVisible && PeriodSelect.Parent is null) CdsParts.InsertBefore(_row, PeriodSelect, ZoneSelect);
+        if (ZoneSelect.IsVisible && ZoneSelect.Parent is null) _row.Add(ZoneSelect);
     }
 
     void BuildDefaultRoot()

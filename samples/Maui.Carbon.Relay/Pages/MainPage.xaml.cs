@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Maui.Carbon.Relay.Abstractions;
 using Maui.Carbon.Relay.Hosting;
 using Maui.Carbon.Relay.ViewModels;
+using Maui.Carbon.Relay.Views;
 
 namespace Maui.Carbon.Relay.Pages;
 
@@ -10,6 +11,8 @@ public partial class MainPage : ContentPage
 {
     readonly ShellViewModel _vm;
     readonly Dictionary<string, CdsShellItem[]> _activeItems;
+    readonly Dictionary<ShellPanel, View> _panels = [];
+    readonly CdsSwitcher _switcher = new() { Label = "Switch project" };
 
     public MainPage(ShellViewModel vm, Navigator navigator)
     {
@@ -63,13 +66,13 @@ public partial class MainPage : ContentPage
     /// <summary>The switcher lists projects, starred first, with the current one active.</summary>
     void BuildSwitcher()
     {
-        ProjectSwitcher.Items.Clear();
+        _switcher.Items.Clear();
         var starred = true;
         foreach (var project in _vm.SwitcherProjects)
         {
-            if (starred && !project.IsStarred && ProjectSwitcher.Items.Count > 0) ProjectSwitcher.Items.Add(new CdsSwitcherDivider());
+            if (starred && !project.IsStarred && _switcher.Items.Count > 0) _switcher.Items.Add(new CdsSwitcherDivider());
             starred = project.IsStarred;
-            ProjectSwitcher.Items.Add(new CdsSwitcherItem
+            _switcher.Items.Add(new CdsSwitcherItem
             {
                 Text = project.Name,
                 IsActive = project.Id == _vm.CurrentProject.Id,
@@ -77,12 +80,36 @@ public partial class MainPage : ContentPage
                 CommandParameter = project,
             });
         }
-        ProjectSwitcher.Items.Add(new CdsSwitcherDivider());
-        ProjectSwitcher.Items.Add(new CdsSwitcherItem { Text = "All projects", Command = _vm.NavigateCommand, CommandParameter = Routes.Projects });
+        _switcher.Items.Add(new CdsSwitcherDivider());
+        _switcher.Items.Add(new CdsSwitcherItem { Text = "All projects", Command = _vm.NavigateCommand, CommandParameter = Routes.Projects });
+    }
+
+    /// <summary>
+    /// Shows the open panel, building it the first time: the header panel holds one of four, and building all four up front
+    /// put some 270 hidden native views in the frame. A panel stays once built (closed, it slides away still showing).
+    /// </summary>
+    void ShowPanel(ShellPanel active)
+    {
+        if (active == ShellPanel.None) return;
+        if (!_panels.TryGetValue(active, out var panel))
+        {
+            panel = active switch
+            {
+                ShellPanel.Notifications => new NotificationsPanel(),
+                ShellPanel.Switcher => _switcher,
+                ShellPanel.Account => new AccountPanel(),
+                ShellPanel.Assistant => new AssistantPanel { BindingContext = _vm.Assistant },
+                _ => throw new ArgumentOutOfRangeException(nameof(active), active, null),
+            };
+            _panels[active] = panel;
+            PanelHost.Add(panel);
+        }
+        foreach (var (kind, view) in _panels) view.IsVisible = kind == active;
     }
 
     void UpdatePanelLabel()
     {
+        ShowPanel(_vm.ActivePanel);
         Panel.Label = _vm.ActivePanel switch
         {
             ShellPanel.Notifications => "Notifications",

@@ -51,11 +51,9 @@ public partial class CdsPagination : CdsControl
         _pageEntry.Unfocused += (_, _) => CommitPageEntry();
 
         _left.Add(_perPageText);
-        _left.Add(_sizeSelect);
         _left.Add(_sizeDivider);
         _left.Add(_rangeText);
         _right.Add(_rightDivider);
-        _right.Add(_pageSelect);
         _right.Add(_pageEntry);
         _right.Add(_pageText);
         _right.Add(_pageRangeText);
@@ -252,7 +250,7 @@ public partial class CdsPagination : CdsControl
 
         // Right group.
         var useEntry = !unknown && PaginationModel.UsesPageInput(count);
-        _pageSelect.IsVisible = !unknown && !useEntry;
+        var pageSelectShown = !unknown && !useEntry && !_compact;
         _pageEntry.IsVisible = useEntry;
         _pageText.IsVisible = unknown;
         _pageRangeText.IsVisible = !unknown;
@@ -266,9 +264,10 @@ public partial class CdsPagination : CdsControl
 
         // Below 672 only the range and the arrows remain.
         _perPageText.IsVisible = !_compact;
-        _sizeSelect.IsVisible = !_compact;
+        // The selects join their groups the first time they show: compact pagination has neither, and many pages use the entry.
+        CdsParts.SetShown(_sizeSelect, !_compact, select => CdsParts.InsertBefore(_left, select, _sizeDivider));
+        CdsParts.SetShown(_pageSelect, pageSelectShown, select => CdsParts.InsertBefore(_right, select, _pageEntry));
         _sizeDivider.IsVisible = !_compact;
-        _pageSelect.IsVisible &= !_compact;
         _pageEntry.IsVisible &= !_compact;
         _pageText.IsVisible &= !_compact;
         _pageRangeText.IsVisible &= !_compact;

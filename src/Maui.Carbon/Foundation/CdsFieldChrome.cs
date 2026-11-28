@@ -44,6 +44,7 @@ public sealed class CdsFieldChrome : Grid
     readonly CdsPart<CdsText> _counter;
     string? _counterText;
     readonly Grid _labelRow = new() { ColumnSpacing = CdsSpacing.Spacing03 };
+    bool _labelWanted;
     readonly Grid _field = new();
     readonly ContentView _inputSlot = new() { VerticalOptions = LayoutOptions.Fill };
     readonly BoxView _rule = new() { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };
@@ -425,7 +426,7 @@ public sealed class CdsFieldChrome : Grid
         if (_shellRule.View is { } shellRule) Set(shellRule, BoxView.ColorProperty, CdsColorKeys.BorderStrong01);
         if (_messageBlock.View is { } messageBlock) Set(messageBlock, VisualElement.BackgroundColorProperty, CdsColorKeys.Field01);
 
-        _labelRow.IsVisible = (fluid || !HideLabel) && (!string.IsNullOrEmpty(Label) || _counter.IsVisible);
+        PlaceLabelRow((fluid || !HideLabel) && (!string.IsNullOrEmpty(Label) || _counter.IsVisible));
     }
 
     /// <summary>
@@ -501,6 +502,41 @@ public sealed class CdsFieldChrome : Grid
         CdsTokens.SetColor(target, property, key);
     }
 
+    /// <inheritdoc/>
+    protected override void OnHandlerChanging(HandlerChangingEventArgs args)
+    {
+        base.OnHandlerChanging(args);
+        // Setup can pass through a state that showed a status icon or an error ring (a number input is out of range until
+        // its Max is set): drop them before the field's native views are made, as if they had never been built.
+        if (args.OldHandler is not null || args.NewHandler is null) return;
+        _statusIcon.ReleaseHidden();
+        _outline.ReleaseInactive();
+        _fluidOutline.ReleaseInactive();
+    }
+
+    // The label row is in the tree only while it shows, so a field without a label (a search, a table or toolbar field,
+    // the time picker's) never makes its native views. It is the first child of the chrome, or the last of the fluid field.
+    void PlaceLabelRow(bool show)
+    {
+        _labelWanted = show;
+        if (show == _labelRow.Parent is not null) return;
+        if (!show)
+        {
+            ((Layout)_labelRow.Parent!).Remove(_labelRow);
+            return;
+        }
+        if (_layoutFluid)
+        {
+            _field.Add(_labelRow, 0);
+            SetColumnSpan((BindableObject)_labelRow, 2);
+            return;
+        }
+        SetRow((BindableObject)_labelRow, 0);
+        SetColumn((BindableObject)_labelRow, 0);
+        SetColumnSpan((BindableObject)_labelRow, 1);
+        Children.Insert(0, _labelRow);
+    }
+
     void Layout()
     {
         Children.Clear();
@@ -544,7 +580,7 @@ public sealed class CdsFieldChrome : Grid
             RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             _labelRow.Margin = new Thickness(0, 0, CdsSpacing.Spacing05, 0);
             _labelRow.VerticalOptions = LayoutOptions.Center;
-            this.Add(_labelRow, 0, 0);
+            PlaceLabelRow(_labelWanted);
             this.Add(_field, 1, 0);
         }
         else
@@ -554,7 +590,7 @@ public sealed class CdsFieldChrome : Grid
             RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             _labelRow.Margin = new Thickness(0, 0, 0, CdsSpacing.Spacing03);
             _labelRow.VerticalOptions = LayoutOptions.Start;
-            this.Add(_labelRow, 0, 0);
+            PlaceLabelRow(_labelWanted);
             this.Add(_field, 0, 1);
         }
         if (_message.View is { } message) PlaceMessage(message);
@@ -612,8 +648,7 @@ public sealed class CdsFieldChrome : Grid
         // (Carbon scrolls it). The input keeps the full label as its accessible name.
         _label.MaxLines = 1;
         _label.LineBreakMode = LineBreakMode.TailTruncation;
-        _field.Add(_labelRow, 0);
-        SetColumnSpan((BindableObject)_labelRow, 2);
+        PlaceLabelRow(_labelWanted);
         _inputSlot.Margin = _fieldHeight < 0 ? new Thickness(0, 32, 0, 13) : new Thickness(0, 29, 0, 10);
         Trailing.VerticalOptions = LayoutOptions.End;
         Trailing.Margin = new Thickness(0, 0, 0, 13);

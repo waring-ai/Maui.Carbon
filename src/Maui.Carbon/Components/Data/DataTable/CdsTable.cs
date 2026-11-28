@@ -1036,6 +1036,22 @@ public class CdsTable : CdsControl
             // places the text where a padded host would. AI columns keep the host for their gradient, and rows of auto
             // height for the minimum height (an Auto row ignores a BoxView's).
             var bareText = fixedHeight && !ai && cell is { Body: null };
+            // Nor does a custom cell that is itself a container (a layout, or a control such as a link, tag or indicator):
+            // the padding becomes its margin and it carries the column's group name. A leaf (a label) keeps the host, since
+            // a group name would make it a container and hide its text from VoiceOver; so does a body with a margin or a
+            // group name of its own.
+            if (fixedHeight && !ai && !flush && cell?.Body is { } bareBody && IsBareContainer(bareBody))
+            {
+                bareBody.VerticalOptions = _topAligned ? LayoutOptions.Start : LayoutOptions.Center;
+                bareBody.HorizontalOptions = align == CdsTableAlignment.End ? LayoutOptions.End : LayoutOptions.Start;
+                bareBody.Margin = new Thickness(CdsTableTokens.CellPaddingX, _padTop, CdsTableTokens.CellPaddingX, _padBottom);
+                bareBody.SetValue(CellPlacedProperty, true);
+                CdsSemantics.SetGroupName(bareBody, columnName);
+                if (cell.RevealOnHover) visual.RevealViews.Add((cell, bareBody));
+                if (bareBody.Parent is Layout bareParent) bareParent.Remove(bareBody);
+                Add(bareBody, c, gridRow);
+                continue;
+            }
             var host = bareText ? null : new Grid { BackgroundColor = Colors.Transparent, MinimumHeightRequest = height };
             if (ai)
             {
@@ -1048,6 +1064,7 @@ public class CdsTable : CdsControl
             if (cell?.Body is { } body)
             {
                 content = body;
+                ReleaseBarePlacement(body);
                 body.VerticalOptions = flush ? body.VerticalOptions : _topAligned ? LayoutOptions.Start : LayoutOptions.Center;
                 if (!flush)
                 {
@@ -1795,6 +1812,23 @@ public class CdsTable : CdsControl
         "CdsColumnName", typeof(string), typeof(CdsTable), null);
 
     /// <summary>Shows a text cell's text and names it with its column header.</summary>
+    /// <summary>Marks a custom cell body this table placed without a host (its margin and group name are the table's).</summary>
+    static readonly BindableProperty CellPlacedProperty = BindableProperty.CreateAttached(
+        "CellPlaced", typeof(bool), typeof(CdsTable), false);
+
+    static bool IsBareContainer(View body) =>
+        body is Microsoft.Maui.Controls.Layout or ContentView
+        && (body.GetValue(CellPlacedProperty) is true || (body.Margin == default && CdsSemantics.GetGroupName(body) is null));
+
+    /// <summary>Undoes a bare placement when the body goes back into a host (the row became auto height, say).</summary>
+    static void ReleaseBarePlacement(View body)
+    {
+        if (body.GetValue(CellPlacedProperty) is not true) return;
+        body.ClearValue(CellPlacedProperty);
+        body.Margin = default;
+        CdsSemantics.SetGroupName(body, null);
+    }
+
     static void SetCellText(CdsText label, string? text)
     {
         text ??= string.Empty;

@@ -128,6 +128,18 @@ Charts are native controls (not a WebView) with a built-in title, legend, toolba
 
 - App frame: `CdsUIShell` with header and side navigation.
 - `CdsTabs` with `CdsTab` for related panels; `CdsContentSwitcher` with `CdsSwitch` for views of the same content. See the gallery for selection and close-request handling.
+- Showing one part of a screen at a time: a hidden view still gets its handler and native views, so content kept behind `IsVisible="False"` costs its full build time and memory. Put screens or panes that are switched often in a `CdsDeck` (all stay built; switching is cheap). Put content that is often never shown (later wizard steps, panel bodies, advanced sections, empty and error states) in a `CdsLazyView`: it builds its template the first time it shows and keeps it from then on. Toggle `IsVisible` directly only on small views.
+
+```xml
+<cds:CdsLazyView IsVisible="{Binding IsReviewStep}" Built="OnReviewBuilt">
+    <DataTemplate x:DataType="vm:CreateIssueViewModel">
+        <cds:CdsStructuredList x:Name="ReviewList" Label="Issue summary" />
+    </DataTemplate>
+</cds:CdsLazyView>
+```
+
+  Names inside the template are not page fields: find them in the `Built` handler (`((CdsLazyView)sender).Content.FindByName<CdsStructuredList>("ReviewList")`), and wire events there too.
+- `CdsHeaderPanel` builds its body the first time it opens. If one panel hosts several bodies (notifications, account, a switcher), wrap each in a `CdsLazyView` so only the ones opened are built.
 - `CdsModal` for standard dialogs (`IsOpen` binds two-way; handle submit and close requests as the gallery does); `CdsComposedModal` with header/body/footer parts for custom structure. Modal scrims cover their page, including a Carbon shell, but not native MAUI Shell chrome.
 - Inline notifications for contextual messages, actionable ones when a response is needed, and a toast for a transient message:
 
