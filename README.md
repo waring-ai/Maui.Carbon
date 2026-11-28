@@ -132,6 +132,10 @@ Run Relay: `dotnet build samples/Maui.Carbon.Relay -t:Run -f net11.0-maccatalyst
 `RELAY_LOG_DIR` when set; check it for `[ERR]` and `[FTL]` lines after a test session.
 Screenshot every gallery page: `tools/snapshots.sh out/shots white,g10,g90,g100 Release` (after a `-c Release` build);
 every Relay screen: `APP=relay tools/snapshots.sh out/relay white,g100`.
+Check a change by hand from a script: `tools/gallery-drive.sh start` launches the gallery in drive mode (after a
+`-c Release` build, or add `--build`), then `tools/gallery-drive.sh 'open forms-dropdown' 'tap @CdsDropdown [2]' 'key down'
+'key enter' 'shot picked'` opens pages, taps, hovers, focuses, presses keys, types and scrolls, and saves screenshots to
+`out/drive/shots` or dumps the visual tree; the app stays open between calls (`help` lists the commands, `stop` quits).
 Profile every gallery page: `tools/profile-gallery.sh` walks the sidebar under dotTrace's Timeline mode and writes
 `out/profile/<time>/walk-report.md` (slowest pages, longest main-thread stalls, allocations, native views per Carbon control) and `trace/gallery-walk.dtt`;
 `--profiler none` for unprofiled timings, `--help` for filters and passes. dotTrace's Sampling mode and dotMemory

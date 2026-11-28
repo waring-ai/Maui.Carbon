@@ -20,6 +20,7 @@ public partial class App : Application
         }
         SnapshotRunner.AttachIfRequested(window);
         WalkRunner.AttachIfRequested(window);
+        DriveRunner.AttachIfRequested(window);
         return window;
     }
 }
