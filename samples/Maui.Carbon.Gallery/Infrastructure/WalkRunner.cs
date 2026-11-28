@@ -111,17 +111,22 @@ public static class WalkRunner
                 var entry = entries[i];
                 rows.Add(await VisitAsync(entry, i + 1, pass, beat, metrics, o, () => exceptions, (DateTime.Now - processStart).TotalSeconds));
             }
-            if (dotMemory is { Connected: true }) await dotMemory.SnapshotAsync($"After pass {pass}");
+            if (dotMemory is { Connected: true, Disconnected: false }) await dotMemory.SnapshotAsync($"After pass {pass}");
         }
         walkClock.Stop();
         beat.Stop();
         if (dotMemory is not null)
-            profiler += dotMemory.Connected ? $" ({dotMemory.Saved} of {dotMemory.Requested} snapshots saved)" : " (dotMemory never connected: no snapshots)";
+            profiler += !dotMemory.Connected ? " (dotMemory never connected: no snapshots)"
+                : dotMemory.Disconnected ? $" (dotMemory lost the app during start-up: {dotMemory.Saved} of {dotMemory.Requested} snapshots saved)"
+                : $" ({dotMemory.Saved} of {dotMemory.Requested} snapshots saved)";
 
         await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk.csv"), WalkRow.ToCsv(rows));
         await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk-controls.csv"),
             "control,instances,own_native_views,own_hidden_native_views,pages\n" + string.Concat(ControlTotals(rows).Select(c =>
                 FormattableString.Invariant($"{c.Control},{c.Instances},{c.OwnNative},{c.OwnHidden},{c.Pages}\n"))));
+        await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk-hidden.csv"),
+            "owner_and_view,branches,native_views\n" + string.Concat(HiddenPartTotals(rows).Select(p =>
+                FormattableString.Invariant($"\"{p.Part}\",{p.Branches},{p.Native}\n"))));
         await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk-report.md"), Report(rows, o, walkClock.Elapsed, profiler, metrics.Seen));
         await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk-done"), $"{rows.Count} visits\n");
     }
@@ -291,7 +296,21 @@ public static class WalkRunner
             foreach (var c in hiddenTop)
                 sb.AppendLine(CultureInfo.InvariantCulture, $"- {c.Control}: {c.OwnHidden} hidden of {c.OwnNative} ({(double)c.OwnHidden / c.Instances:0.0} per instance)");
         }
+        var parts = HiddenPartTotals(rows).Take(30).ToList();
+        if (parts.Count > 0)
+        {
+            sb.AppendLine().AppendLine("Hidden branches by the control that holds them (a hidden view and everything under it):").AppendLine();
+            sb.AppendLine("| Owner > hidden view | Branches | Native views |").AppendLine("|---|---:|---:|");
+            foreach (var p in parts) sb.AppendLine(CultureInfo.InvariantCulture, $"| {p.Part} | {p.Branches} | {p.Native} |");
+        }
     }
+
+    static IEnumerable<(string Part, int Branches, int Native)> HiddenPartTotals(IEnumerable<WalkRow> rows) =>
+        rows.Where(r => r.Pass == 1)
+            .SelectMany(r => r.Tree.HiddenParts)
+            .GroupBy(p => p.Key)
+            .Select(g => (g.Key, g.Sum(p => p.Value.Branches), g.Sum(p => p.Value.Native)))
+            .OrderByDescending(p => p.Item3);
 
     static void Table(StringBuilder sb, string title, IEnumerable<WalkRow> ordered, Func<WalkRow, string> value)
     {
@@ -311,9 +330,10 @@ public static class WalkRunner
     /// <c>--service-input</c> on the requests file and <c>--service-output</c> into app.log, where dotMemory confirms each one.
     /// </summary>
     /// <remarks>
-    /// Not JetBrains.Profiler.Api: under <c>dotmemory start --use-api</c> the profiler disconnects from the Mac Catalyst app
-    /// about a second after start-up and takes no snapshot (as dotTrace's Sampling mode does), while the same session
-    /// controlled by messages works.
+    /// As of dotMemory 2026.3 this takes no snapshot of the Mac Catalyst app: whether it is controlled by messages or by
+    /// JetBrains.Profiler.Api, the profiler inside the app closes its connection about a second after start-up (Debug and
+    /// Release alike; dotTrace's Sampling mode does the same, and <c>dotmemory get-snapshot</c> cannot attach), while a plain
+    /// net11.0 console app profiles normally. The walk notices the disconnect, skips the snapshots and says so in the report.
     /// </remarks>
     sealed class DotMemoryControl(string requests, string log)
     {
@@ -340,11 +360,15 @@ public static class WalkRunner
             if (await WaitForAsync("snapshot-saved", before, TimeSpan.FromMinutes(3))) Saved++;
         }
 
+        /// <summary>Whether dotMemory has said it lost the app (on Mac Catalyst it does about a second after start-up).</summary>
+        public bool Disconnected { get; private set; }
+
         async Task<bool> WaitForAsync(string message, int seen, TimeSpan timeout)
         {
             var clock = Stopwatch.StartNew();
             while (Count(message) <= seen)
             {
+                if (Disconnected = Log().Contains("Profiler disconnected.", StringComparison.Ordinal)) return false;
                 if (clock.Elapsed > timeout) return false;
                 await Task.Delay(250);
             }
@@ -357,18 +381,23 @@ public static class WalkRunner
 
         int Count(string message)
         {
+            var text = Log();
+            var needle = $"##dotMemory[\"{message}\"";
+            var n = 0;
+            for (var i = text.IndexOf(needle, StringComparison.Ordinal); i >= 0; i = text.IndexOf(needle, i + needle.Length, StringComparison.Ordinal)) n++;
+            return n;
+        }
+
+        string Log()
+        {
             try
             {
                 using var stream = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                var text = new StreamReader(stream).ReadToEnd();
-                var needle = $"##dotMemory[\"{message}\"";
-                var n = 0;
-                for (var i = text.IndexOf(needle, StringComparison.Ordinal); i >= 0; i = text.IndexOf(needle, i + needle.Length, StringComparison.Ordinal)) n++;
-                return n;
+                return new StreamReader(stream).ReadToEnd();
             }
             catch (IOException)
             {
-                return 0;
+                return "";
             }
         }
     }
@@ -414,9 +443,12 @@ public static class WalkRunner
     /// <see cref="Controls"/> holds, per Carbon control type on the page, its instances and the native views they build
     /// themselves: their subtree's native views minus those of nested Carbon controls (and of a content view's content).
     /// </remarks>
-    sealed record TreeCensus(int Elements, int NativeViews, int HiddenNative, string TopTypes, IReadOnlyDictionary<string, (int Instances, int OwnNative, int OwnHidden)> Controls)
+    sealed record TreeCensus(
+        int Elements, int NativeViews, int HiddenNative, string TopTypes,
+        IReadOnlyDictionary<string, (int Instances, int OwnNative, int OwnHidden)> Controls,
+        IReadOnlyDictionary<string, (int Branches, int Native)> HiddenParts)
     {
-        public static readonly TreeCensus Empty = new(0, 0, 0, "", new Dictionary<string, (int, int, int)>());
+        public static readonly TreeCensus Empty = new(0, 0, 0, "", new Dictionary<string, (int, int, int)>(), new Dictionary<string, (int, int)>());
 
         public static TreeCensus Of(Page page)
         {
@@ -425,10 +457,12 @@ public static class WalkRunner
             var types = new Dictionary<string, int>(StringComparer.Ordinal);
             var hiddenNative = 0;
             var controls = new Dictionary<string, (int Instances, int OwnNative, int OwnHidden)>(StringComparer.Ordinal);
+            // A hidden branch's root, by the Carbon control that holds it ("CdsButton > CdsIcon"), with its native views.
+            var hiddenParts = new Dictionary<string, (int Branches, int Native)>(StringComparer.Ordinal);
 
             // Returns the native views (all, and those hidden by IsVisible here or above) of e's subtree that belong to no
             // nested Carbon control. A hidden view still has its native view: these are the ones lazy creation would save.
-            (int All, int Hidden) Visit(IVisualTreeElement e, bool hiddenAbove)
+            (int All, int Hidden, int Total) Visit(IVisualTreeElement e, bool hiddenAbove, string owner)
             {
                 elements++;
                 var hidden = hiddenAbove || e is VisualElement { IsVisible: false };
@@ -439,9 +473,12 @@ public static class WalkRunner
                 hiddenNative += mineHidden;
                 var type = e.GetType();
                 types[type.Name] = types.GetValueOrDefault(type.Name) + 1;
+                var total = isNative ? 1 : 0;
+                var childOwner = IsCarbon(e) ? type.Name : owner;
                 foreach (var child in e.GetVisualChildren())
                 {
-                    var below = Visit(child, hidden);
+                    var below = Visit(child, hidden, childOwner);
+                    total += below.Total;
                     if (!IsCarbon(child))
                     {
                         mine += below.All;
@@ -453,7 +490,13 @@ public static class WalkRunner
                     var c = controls.GetValueOrDefault(type.Name);
                     controls[type.Name] = (c.Instances + 1, c.OwnNative + mine, c.OwnHidden + mineHidden);
                 }
-                return (mine, mineHidden);
+                if (hidden && !hiddenAbove && total > 0)
+                {
+                    var key = $"{(owner.Length == 0 ? "(page)" : owner)} > {type.Name}";
+                    var h = hiddenParts.GetValueOrDefault(key);
+                    hiddenParts[key] = (h.Branches + 1, h.Native + total);
+                }
+                return (mine, mineHidden, total);
             }
 
             // A Carbon control's own native views; not the gallery's or MAUI's, and not a page-level Carbon container
@@ -462,9 +505,9 @@ public static class WalkRunner
                 e.GetType().Namespace?.StartsWith("Maui.Carbon", StringComparison.Ordinal) == true &&
                 e.GetType().Namespace?.StartsWith("Maui.Carbon.Gallery", StringComparison.Ordinal) != true;
 
-            Visit(page, false);
+            Visit(page, false, "");
             var top = string.Join(", ", types.OrderByDescending(t => t.Value).Take(4).Select(t => $"{t.Key} {t.Value}"));
-            return new TreeCensus(elements, native, hiddenNative, top, controls);
+            return new TreeCensus(elements, native, hiddenNative, top, controls, hiddenParts);
         }
     }
 

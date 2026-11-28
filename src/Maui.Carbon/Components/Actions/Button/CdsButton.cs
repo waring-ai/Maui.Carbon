@@ -16,10 +16,12 @@ public partial class CdsButton : CdsControl
     readonly Border _box = new() { StrokeThickness = 1, StrokeShape = new Rectangle(), Padding = 0 };
     readonly Grid _layout = new() { ColumnSpacing = 0 };
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.WordWrap };
-    readonly CdsIcon _icon = new() { IsVisible = false };
+    readonly CdsPart<CdsIcon> _icon;
     readonly CdsHitTarget _hit;
-    readonly CdsButtonOutline _outline = new();
-    CdsFocusRing _ring;
+    // Built when first shown: most buttons have no icon, only the outlined kinds draw the outline, and the ring shows only
+    // on keyboard focus.
+    readonly CdsPart<CdsButtonOutline> _outline;
+    readonly CdsFocusRingSlot _ring;
 
     /// <summary>Creates a large primary button.</summary>
     public CdsButton()
@@ -27,17 +29,16 @@ public partial class CdsButton : CdsControl
         _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _layout.Add(_label, 0);
-        _layout.Add(_icon, 1);
+        _icon = new(static () => new CdsIcon(), icon => _layout.Add(icon, 1));
         _box.Content = _layout;
         _box.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(_box, true);
 
         _hit = CreateHitTarget();
-        _ring = new CdsFocusRing(CdsFocusRingStyle.Button);
         _root.Add(_box);
-        _root.Add(_outline);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _outline = new(static () => new CdsButtonOutline(), outline => CdsParts.InsertAfter(_root, outline, _box));
+        _ring = new CdsFocusRingSlot(_root, CdsFocusRingStyle.Button);
         HorizontalOptions = LayoutOptions.Start;
         UpdateMaxWidth();
 
@@ -90,9 +91,13 @@ public partial class CdsButton : CdsControl
         // The outline is drawn by hairlines on the box edge, for the same reason; the Border keeps its 1px (transparent)
         // stroke so the label and icon keep their inset.
         SetBrush(_box, Border.StrokeProperty, null);
-        SetColor(_outline, CdsButtonOutline.ColorProperty, v.Border);
+        // Filled kinds give the border the fill's own token, which draws nothing visible: only build the outline for a
+        // border of another color (tertiary kinds, focus).
+        var border = v.Border == v.Background ? null : v.Border;
+        if (border is not null) SetColor(_outline.Ensure(), CdsButtonOutline.ColorProperty, border);
+        else if (_outline.View is { } outline) SetColor(outline, CdsButtonOutline.ColorProperty, null);
         SetColor(_label, Label.TextColorProperty, v.Foreground);
-        SetColor(_icon, CdsIcon.ColorProperty, v.Icon);
+        if (_icon.View is { } icon) SetColor(icon, CdsIcon.ColorProperty, v.Icon);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
     }
 
@@ -107,9 +112,13 @@ public partial class CdsButton : CdsControl
         _label.TypeStyle = IsExpressive ? CdsTypeStyle.BodyCompact02 : CdsTypeStyle.BodyCompact01;
         _label.Text = Text;
         _label.IsVisible = !iconOnly;
-        _icon.Icon = Icon;
-        _icon.Size = iconSize;
         _icon.IsVisible = Icon is not null;
+        var icon = _icon.View;
+        if (icon is not null)
+        {
+            icon.Icon = Icon;
+            icon.Size = iconSize;
+        }
 
         // Carbon pads the label so it is centered up to lg and top-aligned for xl/2xl.
         var padTop = Math.Min((height - lineHeight) / 2 - 1, 14);
@@ -120,11 +129,14 @@ public partial class CdsButton : CdsControl
         {
             _root.WidthRequest = height;
             _root.HeightRequest = height;
-            Grid.SetColumn(_icon, 0);
-            Grid.SetColumnSpan(_icon, 2);
-            _icon.HorizontalOptions = LayoutOptions.Center;
-            _icon.VerticalOptions = LayoutOptions.Center;
-            _icon.Margin = 0;
+            if (icon is not null)
+            {
+                Grid.SetColumn(icon, 0);
+                Grid.SetColumnSpan(icon, 2);
+                icon.HorizontalOptions = LayoutOptions.Center;
+                icon.VerticalOptions = LayoutOptions.Center;
+                icon.Margin = 0;
+            }
         }
         else
         {
@@ -135,32 +147,31 @@ public partial class CdsButton : CdsControl
             {
                 // Ghost: icon sits 8 after the label, 15 end padding.
                 _label.Margin = new Thickness(15, padTop, Icon is null ? 15 : 0, padTop);
-                Grid.SetColumn(_icon, 1);
-                Grid.SetColumnSpan(_icon, 1);
-                _icon.HorizontalOptions = LayoutOptions.Start;
-                _icon.Margin = new Thickness(8, iconTop - 1, 15, 0);
+                if (icon is not null)
+                {
+                    Grid.SetColumn(icon, 1);
+                    Grid.SetColumnSpan(icon, 1);
+                    icon.HorizontalOptions = LayoutOptions.Start;
+                    icon.Margin = new Thickness(8, iconTop - 1, 15, 0);
+                }
             }
             else
             {
                 // Others: 63 end padding reserves the icon column; the icon is pinned 16 from the end edge.
                 _label.Margin = new Thickness(15, padTop, 63, padTop);
-                Grid.SetColumn(_icon, 0);
-                Grid.SetColumnSpan(_icon, 2);
-                _icon.HorizontalOptions = LayoutOptions.End;
-                _icon.Margin = new Thickness(0, iconTop - 1, 16 - 1, 0);
+                if (icon is not null)
+                {
+                    Grid.SetColumn(icon, 0);
+                    Grid.SetColumnSpan(icon, 2);
+                    icon.HorizontalOptions = LayoutOptions.End;
+                    icon.Margin = new Thickness(0, iconTop - 1, 16 - 1, 0);
+                }
             }
-            _icon.VerticalOptions = LayoutOptions.Start;
+            if (icon is not null) icon.VerticalOptions = LayoutOptions.Start;
         }
 
         // Focus ring variant depends on the kind.
-        var ringStyle = CdsButtonTokens.FocusRing(Kind);
-        if (_root.Children.IndexOf(_ring) is var index and >= 0 && _ringStyle != ringStyle)
-        {
-            _root.Children.RemoveAt(index);
-            _ring = new CdsFocusRing(ringStyle);
-            _root.Children.Insert(index, _ring);
-            _ringStyle = ringStyle;
-        }
+        _ring.SetStyle(CdsButtonTokens.FocusRing(Kind));
 
         // Accessibility: icon-only buttons are named by their description; toggles report pressed state.
         var name = iconOnly ? IconDescription : Text;
@@ -174,6 +185,4 @@ public partial class CdsButton : CdsControl
 
         RefreshVisuals();
     }
-
-    CdsFocusRingStyle _ringStyle = CdsFocusRingStyle.Button;
 }

@@ -27,16 +27,17 @@ public partial class CdsTimePicker : CdsControl
     readonly Grid _root = new() { RowSpacing = 0 };
     readonly CdsText _label = new() { TypeStyle = CdsTypeStyle.Label01, Tone = CdsTextTone.Secondary, Margin = new Thickness(0, 0, 0, CdsSpacing.Spacing03) };
     readonly HorizontalStackLayout _row = new() { Spacing = 1 };
-    readonly CdsText _message = new() { TypeStyle = CdsTypeStyle.HelperText01, Tone = CdsTextTone.Helper, IsVisible = false, Margin = new Thickness(0, CdsSpacing.Spacing02, 0, 0) };
+    // Built when first shown, as are the fluid group message and focus ring: most pickers never show an error or warning.
+    readonly CdsPart<CdsText> _message;
     readonly Grid _fluidRow = new() { ColumnSpacing = 0 };
     readonly Grid _fluidGroup = new() { RowSpacing = 0 };
-    readonly CdsFluidGroupMessage _fluidMessage = new();
+    readonly CdsPart<CdsFluidGroupMessage> _fluidMessage;
     // Fills a cell taller than the picker (a neighbour in a CdsFluidFormRow shows a message) with field-01.
     readonly Grid _fluidFill = new() { InputTransparent = true };
     // The 1px divider on the start edge of each select part (drawn over the part, as Carbon's ::before is).
     readonly BoxView _periodDivider = new() { WidthRequest = 1, HorizontalOptions = LayoutOptions.Start, InputTransparent = true };
     readonly BoxView _zoneDivider = new() { WidthRequest = 1, HorizontalOptions = LayoutOptions.Start, InputTransparent = true };
-    readonly CdsFocusRing _fluidRing = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _fluidRing;
     readonly CdsMessageAlert _alert = new();
     bool _autoInvalid;
     bool _syncing;
@@ -64,6 +65,9 @@ public partial class CdsTimePicker : CdsControl
         _row.Add(Chrome);
         _row.Add(PeriodSelect);
         _row.Add(ZoneSelect);
+        // In the default layout only: the fluid group draws its own message.
+        _message = new(static () => new CdsText { TypeStyle = CdsTypeStyle.HelperText01, Tone = CdsTextTone.Helper, Margin = new Thickness(0, CdsSpacing.Spacing02, 0, 0) },
+            message => { if (!_fluidBuilt) _root.Add(message, 0, 2); });
         BuildDefaultRoot();
 
         Entry.TextChanged += OnEntryTextChanged;
@@ -79,10 +83,13 @@ public partial class CdsTimePicker : CdsControl
         _fluidGroup.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         _fluidGroup.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         _fluidGroup.Add(_fluidRow, 0, 0);
-        _fluidGroup.Add(_fluidMessage, 0, 1);
         _fluidGroup.Add(_fluidFill, 0, 2);
-        _fluidGroup.Add(_fluidRing, 0, 0);
-        Grid.SetRowSpan(_fluidRing, 2);
+        _fluidMessage = new(static () => new CdsFluidGroupMessage(), message =>
+        {
+            Grid.SetRow(message, 1);
+            CdsParts.InsertBefore(_fluidGroup, message, _fluidFill, _fluidRing?.Ring);
+        });
+        _fluidRing = new CdsFocusRingSlot(_fluidGroup, place: ring => Grid.SetRowSpan(ring, 2));
         // One field-01 row (Carbon's .cds--time-picker--fluid); the parts draw their own fills and the dividers are views.
         CdsTokens.SetColor(_fluidRow, BackgroundColorProperty, CdsColorKeys.Field01);
         CdsTokens.SetColor(_fluidFill, BackgroundColorProperty, CdsColorKeys.Field01);
@@ -157,17 +164,21 @@ public partial class CdsTimePicker : CdsControl
         {
             text = WarnText;
         }
-        _message.Text = text;
-        _message.IsVisible = !string.IsNullOrEmpty(text);
-        SetColor(_message, Microsoft.Maui.Controls.Label.TextColorProperty, key);
-        SemanticProperties.SetHint(Entry, _message.IsVisible ? text : null);
+        var shown = !string.IsNullOrEmpty(text);
+        _message.IsVisible = shown;
+        if (_message.View is { } message)
+        {
+            message.Text = text;
+            SetColor(message, Microsoft.Maui.Controls.Label.TextColorProperty, key);
+        }
+        SemanticProperties.SetHint(Entry, shown ? text : null);
         // role="alert": a new error or warning is spoken once.
         _alert.Update(this, text);
 
         if (fluid)
         {
             Chrome.WidthRequest = -1;
-            _fluidMessage.Apply(invalid, warn, text);
+            if (invalid || warn || _fluidMessage.View is not null) _fluidMessage.Ensure().Apply(invalid, warn, text);
             _fluidRing.IsActive = invalid || (Is(CdsInteractionState.Focused) && !disabled);
             _fluidRing.SetColorKey(Is(CdsInteractionState.Focused) ? CdsColorKeys.Focus : CdsColorKeys.SupportError);
             ApplyFluidDividers(disabled, invalid || warn);
@@ -259,7 +270,7 @@ public partial class CdsTimePicker : CdsControl
         for (var i = 0; i < 3; i++) _root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         _root.Add(_label, 0, 0);
         _root.Add(_row, 0, 1);
-        _root.Add(_message, 0, 2);
+        if (_message.View is { } message) _root.Add(message, 0, 2);
     }
 
     // The select dividers: border-strong-01, border-subtle-01 when read only, border-disabled when disabled; hidden on the
@@ -290,8 +301,8 @@ public partial class CdsTimePicker : CdsControl
     /// <summary>The fluid dividers on the start edge of the AM/PM and time zone parts (for tests).</summary>
     internal (BoxView Period, BoxView Zone) FluidDividers => (_periodDivider, _zoneDivider);
 
-    /// <summary>The fluid group's message row (for tests).</summary>
-    internal CdsFluidGroupMessage FluidMessage => _fluidMessage;
+    /// <summary>The fluid group's message row, or <c>null</c> until it first shows (for tests).</summary>
+    internal CdsFluidGroupMessage? FluidMessage => _fluidMessage.View;
 
     void OnEntryTextChanged(object? sender, TextChangedEventArgs e)
     {

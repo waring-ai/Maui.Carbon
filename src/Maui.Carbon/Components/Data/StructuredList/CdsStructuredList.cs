@@ -372,14 +372,13 @@ public class CdsStructuredList : CdsControl
             {
                 var index = r;
                 var host = new Grid();
-                visual.Ring = new CdsFocusRing(CdsFocusRingStyle.Inset);
                 visual.Hit = new CdsHitTarget { Role = CdsAccessibilityRole.Radio, IsEnabled = !disabled };
                 SemanticProperties.SetDescription(visual.Hit, source.Label);
                 visual.Hit.Clicked += (_, _) => Select(index);
                 visual.Hit.Focused += (_, _) => { SetState(CdsInteractionState.Focused, true); CdsFocusTracker.SetFocused(this); RefreshVisuals(); };
                 visual.Hit.Unfocused += (_, _) => { SetState(CdsInteractionState.Focused | CdsInteractionState.FocusVisible, false); CdsFocusTracker.ClearFocused(this); RefreshVisuals(); };
-                host.Add(visual.Ring);
                 host.Add(visual.Hit);
+                visual.Ring = new CdsFocusRingSlot(host);
                 var pointer = new PointerGestureRecognizer();
                 pointer.PointerEntered += (_, _) => { visual.Hover = true; RefreshVisuals(); };
                 pointer.PointerExited += (_, _) => { visual.Hover = false; RefreshVisuals(); };
@@ -414,7 +413,7 @@ public class CdsStructuredList : CdsControl
         public BoxView Fill = null!;
         public readonly List<CdsText> Labels = [];
         public CdsIcon? Icon;
-        public CdsFocusRing? Ring;
+        public CdsFocusRingSlot? Ring;
         public CdsHitTarget? Hit;
         public bool Hover;
     }

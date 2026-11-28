@@ -15,7 +15,7 @@ public class CdsSelectableTag : CdsTag
     CdsHitTarget? _hit;
     CdsIcon _iconView = null!;
     CdsText _labelView = null!;
-    CdsFocusRing _ring = null!;
+    CdsFocusRingSlot _ring = null!;
 
     /// <summary>Creates an unselected medium selectable tag.</summary>
     public CdsSelectableTag()
@@ -53,11 +53,10 @@ public class CdsSelectableTag : CdsTag
         pill.InputTransparent = true;
         var hit = CreateHitTarget(CdsAccessibilityRole.ToggleButton);
         _hit = hit;
-        _ring = new CdsFocusRing(CdsFocusRingStyle.Offset, 16);
         var root = new Grid();
         root.Add(pill);
-        root.Add(_ring);
         root.Add(hit);
+        _ring = new CdsFocusRingSlot(root, CdsFocusRingStyle.Offset, 16);
         return root;
     }
 

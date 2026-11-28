@@ -32,14 +32,16 @@ public abstract partial class CdsCardBase : CdsContainer
     readonly bool _productive;
     readonly Border _surface = new() { StrokeShape = new Rectangle(), StrokeThickness = 1, Padding = 0 };
     readonly Grid _stack = new() { RowSpacing = 0, ColumnSpacing = 0 };
-    readonly BoxView _zoneFill = new() { InputTransparent = true, IsVisible = false, Color = Colors.Transparent };
-    readonly ContentView _mediaHost = new() { IsVisible = false };
     readonly Grid _header = new() { ColumnSpacing = 0, InputTransparent = true, CascadeInputTransparent = false };
     readonly VerticalStackLayout _titles = new() { Spacing = 0, InputTransparent = true };
-    readonly HorizontalStackLayout _headerActions = new() { Spacing = 0, IsVisible = false };
     readonly ContentView _bodyHost = new();
-    readonly Grid _footer = new() { ColumnSpacing = 0, RowSpacing = 0, IsVisible = false, InputTransparent = true, CascadeInputTransparent = false };
-    readonly ContentView _decoratorHost = new() { IsVisible = false, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start };
+    // Built when first shown: the zone fill only for click zones two and three, the media only on expressive cards, and
+    // the header actions, bottom bar and decorator only when the card has them.
+    readonly CdsPart<BoxView> _zoneFill;
+    readonly CdsPart<ContentView> _mediaHost;
+    readonly CdsPart<HorizontalStackLayout> _headerActions;
+    readonly CdsPart<Grid> _footer;
+    readonly CdsPart<ContentView> _decoratorHost;
     readonly CdsItemCollection<CdsCardAction> _actionIcons = [];
     readonly CdsCoalescedAction _rebuild;
     CdsText? _label;
@@ -48,7 +50,7 @@ public abstract partial class CdsCardBase : CdsContainer
     CdsIcon? _pictogram;
     Grid? _hitBox;
     CdsHitTarget? _hit;
-    CdsFocusRing? _ring;
+    CdsFocusRingSlot? _ring;
     CdsOverflowMenu? _overflow;
     EventHandler? _clicked;
     CardLayout _layout;
@@ -71,16 +73,30 @@ public abstract partial class CdsCardBase : CdsContainer
         _header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         _header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _header.Add(_titles, 0);
-        _header.Add(_headerActions, 1);
+        _headerActions = new(static () => new HorizontalStackLayout { Spacing = 0 }, actions => _header.Add(actions, 1));
 
-        _stack.Add(_zoneFill);
-        _stack.Add(_mediaHost);
+        // Back to front: zone fill, media, pictogram, body, click target, header, bottom bar, decorator.
+        _zoneFill = new(static () => new BoxView { InputTransparent = true, Color = Colors.Transparent }, fill => _stack.Insert(0, fill));
+        _mediaHost = new(static () => new ContentView(), media => CdsParts.InsertAfter(_stack, media, _zoneFill.View));
         _stack.Add(_bodyHost, 1, 3);
         _stack.Add(_header, 1, 2);
-        _stack.Add(_footer, 1, 4);
-        _stack.Add(_decoratorHost, 1, 1);
-        Grid.SetRowSpan(_decoratorHost, 2);
-        _decoratorHost.Margin = new Thickness(0, CdsSpacing.Spacing05, CdsSpacing.Spacing05, 0);
+        _footer = new(static () => new Grid { ColumnSpacing = 0, RowSpacing = 0, InputTransparent = true, CascadeInputTransparent = false },
+            footer =>
+            {
+                CdsParts.InsertBefore(_stack, footer, _decoratorHost?.View);
+                Grid.SetColumn(footer, 1);
+                Grid.SetRow(footer, 4);
+            });
+        _decoratorHost = new(static () => new ContentView
+        {
+            HorizontalOptions = LayoutOptions.End,
+            VerticalOptions = LayoutOptions.Start,
+            Margin = new Thickness(0, CdsSpacing.Spacing05, CdsSpacing.Spacing05, 0),
+        }, decorator =>
+        {
+            _stack.Add(decorator, 1, 1);
+            Grid.SetRowSpan(decorator, 2);
+        });
 
         _actionIcons.CollectionChanged += OnActionIconsChanged;
         _surface.Content = _stack;
@@ -156,7 +172,7 @@ public abstract partial class CdsCardBase : CdsContainer
             SetColor(_surface, BackgroundColorProperty, v.Background);
             SetBrush(_surface, Border.StrokeProperty, v.Border);
         }
-        SetColor(_zoneFill, BoxView.ColorProperty, v.ZoneBackground);
+        if (_zoneFill.View is { } fill) SetColor(fill, BoxView.ColorProperty, v.ZoneBackground);
         if (_label is not null) SetColor(_label, Microsoft.Maui.Controls.Label.TextColorProperty, CdsColorKeys.TextPrimary);
         if (_title is not null) SetColor(_title, Microsoft.Maui.Controls.Label.TextColorProperty, CdsColorKeys.TextPrimary);
         if (_description is not null) SetColor(_description, Microsoft.Maui.Controls.Label.TextColorProperty, CdsColorKeys.TextPrimary);
@@ -200,14 +216,15 @@ public abstract partial class CdsCardBase : CdsContainer
     void BuildMedia(CardOptions o)
     {
         var media = _productive ? null : o.Media;
-        _mediaHost.Content = media;
-        _mediaHost.IsVisible = media is not null;
         var left = media is not null && o.MediaPosition == CdsCardMediaPosition.Left;
         _stack.ColumnDefinitions[0].Width = left ? GridLength.Auto : new GridLength(0);
-        Grid.SetRow(_mediaHost, 0);
-        Grid.SetColumn(_mediaHost, 0);
-        Grid.SetRowSpan(_mediaHost, left ? 5 : 1);
-        Grid.SetColumnSpan(_mediaHost, left ? 1 : 2);
+        if ((media is null ? _mediaHost.View : _mediaHost.Ensure()) is not { } host) return;
+        host.Content = media;
+        host.IsVisible = media is not null;
+        Grid.SetRow(host, 0);
+        Grid.SetColumn(host, 0);
+        Grid.SetRowSpan(host, left ? 5 : 1);
+        Grid.SetColumnSpan(host, left ? 1 : 2);
     }
 
     void BuildPictogram(CardOptions o)
@@ -270,18 +287,27 @@ public abstract partial class CdsCardBase : CdsContainer
         }
         _titles.IsVisible = _titles.Children.OfType<View>().Any(v => v.IsVisible);
         _header.Padding = new Thickness(CdsSpacing.Spacing05, CdsSpacing.Spacing05, _layout.HeaderEndPadding, _layout.HeaderBottomPadding);
-        // Productive headers align their actions with the top of the title; expressive ones center them.
-        _headerActions.VerticalOptions = _productive ? LayoutOptions.Start : LayoutOptions.Center;
-        _headerActions.Margin = new Thickness(0, _layout.HeaderActionsTopMargin, 0, 0);
         _bodyHost.Padding = new Thickness(CdsSpacing.Spacing05, _productive ? CdsSpacing.Spacing03 : 0, CdsSpacing.Spacing05, CdsSpacing.Spacing05);
     }
 
     void BuildHeaderActions(CardOptions o)
     {
         DetachOverflow();
-        _headerActions.Clear();
-        _headerActions.IsVisible = _layout.HasHeaderActions;
-        if (!_layout.HasHeaderActions) return;
+        if (!_layout.HasHeaderActions)
+        {
+            if (_headerActions.View is { } old)
+            {
+                old.Clear();
+                old.IsVisible = false;
+            }
+            return;
+        }
+        var row = _headerActions.Ensure();
+        row.Clear();
+        row.IsVisible = true;
+        // Productive headers align their actions with the top of the title; expressive ones center them.
+        row.VerticalOptions = _productive ? LayoutOptions.Start : LayoutOptions.Center;
+        row.Margin = new Thickness(0, _layout.HeaderActionsTopMargin, 0, 0);
         var parts = new List<View>();
         AddActions(parts, CdsCardPlacement.Top, o);
         var ghostStart = parts.Count;
@@ -299,16 +325,17 @@ public abstract partial class CdsCardBase : CdsContainer
                 cell.Add(separator);
                 part = cell;
             }
-            _headerActions.Add(part);
+            row.Add(part);
         }
     }
 
     void BuildFooter(CardOptions o)
     {
-        _footer.Clear();
-        _footer.ColumnDefinitions.Clear();
-        _footer.RowDefinitions.Clear();
-        _footer.IsVisible = _layout.HasBottomBar;
+        if ((_layout.HasBottomBar ? _footer.Ensure() : _footer.View) is not { } footer) return;
+        footer.Clear();
+        footer.ColumnDefinitions.Clear();
+        footer.RowDefinitions.Clear();
+        footer.IsVisible = _layout.HasBottomBar;
         if (!_layout.HasBottomBar) return;
 
         var parts = new List<View>();
@@ -332,18 +359,18 @@ public abstract partial class CdsCardBase : CdsContainer
         {
             // A 1px border-subtle-01 rule above the bar; parts are centered and spread (space-between), or end-aligned
             // when the bar has no button.
-            _footer.RowDefinitions.Add(new RowDefinition(new GridLength(1)));
-            _footer.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            footer.RowDefinitions.Add(new RowDefinition(new GridLength(1)));
+            footer.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             var columns = CardModel.FooterColumns(parts.Count, _layout.HasFooterButton);
-            foreach (var width in columns) _footer.ColumnDefinitions.Add(new ColumnDefinition(width));
+            foreach (var width in columns) footer.ColumnDefinitions.Add(new ColumnDefinition(width));
             var rule = new BoxView { HeightRequest = 1, InputTransparent = true };
             CdsTokens.SetColor(rule, BoxView.ColorProperty, CdsCardTokens.FooterRule);
-            _footer.Add(rule, 0, 0);
+            footer.Add(rule, 0, 0);
             if (columns.Count > 1) Grid.SetColumnSpan(rule, columns.Count);
             for (var i = 0; i < parts.Count; i++)
             {
                 parts[i].VerticalOptions = LayoutOptions.Center;
-                _footer.Add(parts[i], CardModel.FooterColumn(i, parts.Count, _layout.HasFooterButton), 1);
+                footer.Add(parts[i], CardModel.FooterColumn(i, parts.Count, _layout.HasFooterButton), 1);
             }
         }
         else
@@ -351,9 +378,9 @@ public abstract partial class CdsCardBase : CdsContainer
             // Expressive: the buttons and icons sit flush at the end edge (justify-content: flex-end).
             var row = new HorizontalStackLayout { Spacing = 0, HorizontalOptions = LayoutOptions.End };
             foreach (var part in parts) row.Add(part);
-            _footer.Add(row);
+            footer.Add(row);
         }
-        _footer.VerticalOptions = LayoutOptions.End;
+        footer.VerticalOptions = LayoutOptions.End;
     }
 
     void AddActions(List<View> parts, CdsCardPlacement placement, CardOptions o)
@@ -433,10 +460,13 @@ public abstract partial class CdsCardBase : CdsContainer
     void BuildDecorator()
     {
         var decorator = Decorator;
-        if (!ReferenceEquals(_decoratorHost.Content, decorator)) _decoratorHost.Content = decorator;
-        _decoratorHost.IsVisible = decorator is not null;
-        // On a clickable card the decorator is a picture, not a second target (pointer-events: none).
-        _decoratorHost.InputTransparent = _layout.ClickZone is not null;
+        if ((decorator is null ? _decoratorHost.View : _decoratorHost.Ensure()) is { } host)
+        {
+            if (!ReferenceEquals(host.Content, decorator)) host.Content = decorator;
+            host.IsVisible = decorator is not null;
+            // On a clickable card the decorator is a picture, not a second target (pointer-events: none).
+            host.InputTransparent = _layout.ClickZone is not null;
+        }
         var ai = decorator is CdsAILabel;
         if (ai == _ai) return;
         _ai = ai;
@@ -466,11 +496,10 @@ public abstract partial class CdsCardBase : CdsContainer
         {
             // The ring and the native target share a box that tracks the pointer over the zone (zones two and three hover
             // only their zone, not the whole card).
-            _ring = new CdsFocusRing(CdsFocusRingStyle.Inset);
             _hit = CreateHitTarget(CdsAccessibilityRole.Button);
             _hitBox = new Grid();
-            _hitBox.Add(_ring);
             _hitBox.Add(_hit);
+            _ring = new CdsFocusRingSlot(_hitBox);
             var pointer = new PointerGestureRecognizer();
             pointer.PointerEntered += (_, _) =>
             {
@@ -492,15 +521,16 @@ public abstract partial class CdsCardBase : CdsContainer
             CdsCardClickZone.Two => (2, 2, 1, 1),
             _ => (3, 1, 1, 1),
         };
-        foreach (var view in new View[] { _hitBox, _zoneFill })
+        _zoneFill.IsVisible = zone != CdsCardClickZone.One;
+        foreach (var view in new View?[] { _hitBox, _zoneFill.View })
         {
+            if (view is null) continue;
             Grid.SetRow(view, row);
             Grid.SetRowSpan(view, rowSpan);
             Grid.SetColumn(view, column);
             Grid.SetColumnSpan(view, columnSpan);
         }
         _hitBox.IsVisible = true;
-        _zoneFill.IsVisible = zone != CdsCardClickZone.One;
         SealBody(true);
         // The header text is part of the target's name in zones one and two.
         AutomationProperties.SetExcludedWithChildren(_titles, zone != CdsCardClickZone.Three);

@@ -348,7 +348,7 @@ public partial class CdsNotificationsPanel : CdsControl
     {
         readonly Grid _root = new() { MinimumHeightRequest = 100 };
         readonly BoxView _fill = new() { InputTransparent = true };
-        readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+        readonly CdsFocusRingSlot _ring;
         readonly CdsIconButton _dismiss;
         readonly BoxView? _divider;
 
@@ -435,7 +435,6 @@ public partial class CdsNotificationsPanel : CdsControl
             AutomationProperties.SetExcludedWithChildren(_fill, true);
             _root.Add(_fill);
             _root.Add(hit);
-            _root.Add(_ring);
             _root.Add(row);
             _root.Add(_dismiss);
             if (!first)
@@ -443,7 +442,8 @@ public partial class CdsNotificationsPanel : CdsControl
                 _divider = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.Start, Margin = new Thickness(CdsSpacing.Spacing05, 0), InputTransparent = true };
                 _root.Add(_divider);
             }
-            _ring.InputTransparent = true;
+            // Above the hit target, under the text and the dismiss button.
+            _ring = new CdsFocusRingSlot(_root, before: () => row);
             TrackHover();
             SetChrome(_root, fillsWidth: true);
             RefreshVisuals();

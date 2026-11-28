@@ -17,7 +17,7 @@ internal sealed class CdsFileDropContainer : CdsControl
     readonly Grid _root = new() { HeightRequest = 96 };
     readonly Border _box = new() { StrokeThickness = 1, StrokeShape = new Rectangle(), StrokeDashArray = [3, 3], Padding = new Thickness(CdsSpacing.Spacing05), InputTransparent = true };
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.WordWrap, VerticalOptions = LayoutOptions.Center, HorizontalTextAlignment = TextAlignment.Center };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     bool _dragOver;
 
@@ -27,8 +27,8 @@ internal sealed class CdsFileDropContainer : CdsControl
         AutomationProperties.SetExcludedWithChildren(_box, true);
         _hit = CreateHitTarget();
         _root.Add(_box);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
 
         var drop = new DropGestureRecognizer { AllowDrop = true };
         drop.DragOver += (_, e) =>

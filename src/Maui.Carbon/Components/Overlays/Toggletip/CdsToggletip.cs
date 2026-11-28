@@ -63,7 +63,7 @@ public class CdsToggletip : CdsControl
 
     readonly Grid _root = new() { WidthRequest = CdsSizing.IconSize01, HeightRequest = CdsSizing.IconSize01 };
     readonly CdsIcon _icon = new(CdsIconName.Information, 16) { InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     CdsOverlay? _overlay;
     VerticalStackLayout? _content;
@@ -76,8 +76,8 @@ public class CdsToggletip : CdsControl
         _hit = CreateHitTarget(CdsAccessibilityRole.Button);
         AutomationProperties.SetExcludedWithChildren(_icon, true);
         _root.Add(_icon);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
         SetChrome(_root);
         ApplySemantics();
         Loaded += (_, _) => { if (IsOpen) Show(); };

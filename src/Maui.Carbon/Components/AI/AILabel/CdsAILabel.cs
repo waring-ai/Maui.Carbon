@@ -70,13 +70,15 @@ public class CdsAILabel : CdsControl
     readonly Grid _root = new();
     readonly Grid _face = new();
     readonly Border _box = new() { StrokeThickness = 1, StrokeShape = new Rectangle(), InputTransparent = true };
-    readonly Border _ring = new() { StrokeThickness = 1, StrokeShape = new Rectangle(), IsVisible = false, InputTransparent = true, BackgroundColor = Colors.Transparent };
     readonly HorizontalStackLayout _content = new() { Spacing = 0, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-    readonly BoxView _dot = new() { IsVisible = false, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
     readonly MauiLabel _text = new() { FontFamily = CdsFonts.SansSemiBold, VerticalOptions = LayoutOptions.Center, InputTransparent = true, LineBreakMode = LineBreakMode.NoWrap };
-    readonly MauiLabel _extra = new() { FontFamily = CdsFonts.Sans, VerticalOptions = LayoutOptions.Center, InputTransparent = true, LineBreakMode = LineBreakMode.NoWrap, IsVisible = false };
     readonly CdsHitTarget _hit;
-    readonly CdsIconButton _revert = new() { Kind = CdsIconButtonKind.Ghost, Icon = CdsIconName.Undo, IsVisible = false };
+    // Built when first shown: the inner ring shows only on keyboard focus, the dot only in the inline kind, the text
+    // after "AI" only in the inline kind with a TextLabel, and the revert button only once the person edited the value.
+    readonly CdsPart<Border> _ring;
+    readonly CdsPart<BoxView> _dot;
+    readonly CdsPart<MauiLabel> _extra;
+    readonly CdsPart<CdsIconButton> _revert;
     CdsOverlay? _overlay;
     CdsPopoverSurface? _surface;
     bool _openPending;
@@ -88,18 +90,27 @@ public class CdsAILabel : CdsControl
         VerticalOptions = LayoutOptions.Start;
         AutomationProperties.SetExcludedWithChildren(_box, true);
         AutomationProperties.SetExcludedWithChildren(_content, true);
-        AutomationProperties.SetExcludedWithChildren(_ring, true);
-        _content.Add(_dot);
         _content.Add(_text);
-        _content.Add(_extra);
+        _dot = new(static () => new BoxView { VerticalOptions = LayoutOptions.Center, InputTransparent = true }, dot => _content.Insert(0, dot));
+        _extra = new(static () => new MauiLabel { FontFamily = CdsFonts.Sans, VerticalOptions = LayoutOptions.Center, InputTransparent = true, LineBreakMode = LineBreakMode.NoWrap },
+            extra => CdsParts.InsertAfter(_content, extra, _text));
         _hit = CreateHitTarget(CdsAccessibilityRole.Button);
         _face.Add(_box);
-        _face.Add(_ring);
         _face.Add(_content);
         _face.Add(_hit);
+        _ring = new(static () =>
+        {
+            var ring = new Border { StrokeThickness = 1, StrokeShape = new Rectangle(), InputTransparent = true, BackgroundColor = Colors.Transparent, Margin = new Thickness(1) };
+            AutomationProperties.SetExcludedWithChildren(ring, true);
+            return ring;
+        }, ring => CdsParts.InsertAfter(_face, ring, _box));
         _root.Add(_face);
-        _root.Add(_revert);
-        _revert.Clicked += (_, _) => RevertClicked?.Invoke(this, EventArgs.Empty);
+        _revert = new(() =>
+        {
+            var revert = new CdsIconButton { Kind = CdsIconButtonKind.Ghost, Icon = CdsIconName.Undo };
+            revert.Clicked += (_, _) => RevertClicked?.Invoke(this, EventArgs.Empty);
+            return revert;
+        }, revert => _root.Add(revert));
         SetChrome(_root);
         Loaded += (_, _) =>
         {
@@ -205,11 +216,11 @@ public class CdsAILabel : CdsControl
         var v = CdsAILabelTokens.Resolve(Kind, !string.IsNullOrEmpty(TextLabel), State, ForegroundKey);
         SetBrush(_box, BackgroundProperty, v.Background);
         SetBrush(_box, Border.StrokeProperty, v.Border);
-        SetBrush(_ring, Border.StrokeProperty, v.InnerRing);
         _ring.IsVisible = v.InnerRing is not null;
+        if (_ring.View is { } ring) SetBrush(ring, Border.StrokeProperty, v.InnerRing);
         SetColor(_text, MauiLabel.TextColorProperty, v.Text);
-        SetColor(_extra, MauiLabel.TextColorProperty, v.SecondaryText);
-        SetColor(_dot, BoxView.ColorProperty, v.Dot ?? CdsColorKeys.IconPrimary);
+        if (_extra.View is { } extra) SetColor(extra, MauiLabel.TextColorProperty, v.SecondaryText);
+        if (_dot.View is { } dot) SetColor(dot, BoxView.ColorProperty, v.Dot ?? CdsColorKeys.IconPrimary);
     }
 
     /// <summary>
@@ -311,12 +322,16 @@ public class CdsAILabel : CdsControl
 
         _revert.IsVisible = IsRevertActive;
         _face.IsVisible = !IsRevertActive;
-        _revert.Size = CdsAILabelTokens.RevertSize(size);
-        _revert.Label = RevertLabel;
+        if (_revert.View is { } revert)
+        {
+            revert.Size = CdsAILabelTokens.RevertSize(size);
+            revert.Label = RevertLabel;
+        }
 
         _text.Text = AiText;
-        _extra.Text = TextLabel;
         _extra.IsVisible = inline && hasText;
+        var extra = _extra.View;
+        if (extra is not null) extra.Text = TextLabel;
 
         if (!inline)
         {
@@ -325,7 +340,6 @@ public class CdsAILabel : CdsControl
             _face.HeightRequest = side;
             _box.StrokeShape = new Rectangle();
             _box.Margin = 0;
-            _ring.Margin = new Thickness(1);
             _text.FontSize = CdsAILabelTokens.FontSize(size);
             _dot.IsVisible = false;
             _content.Spacing = 0;
@@ -339,15 +353,15 @@ public class CdsAILabel : CdsControl
             _face.WidthRequest = -1;
             _face.HeightRequest = -1;
             _box.StrokeShape = new RoundRectangle { CornerRadius = 1 };
-            _ring.Margin = new Thickness(1);
             var fontSize = CdsAILabelTokens.InlineFontSize(size);
             _text.FontSize = fontSize;
-            _extra.FontSize = size == CdsAILabelSize.Md ? 14 : fontSize == 12 ? 12 : 16;
-            var dot = CdsAILabelTokens.InlineDot(size);
+            if (extra is not null) extra.FontSize = size == CdsAILabelSize.Md ? 14 : fontSize == 12 ? 12 : 16;
+            var side = CdsAILabelTokens.InlineDot(size);
             _dot.IsVisible = true;
-            _dot.WidthRequest = dot;
-            _dot.HeightRequest = dot;
-            _dot.Margin = new Thickness(0, 0, CdsAILabelTokens.InlineGap(size), 0);
+            var dot = _dot.Ensure();
+            dot.WidthRequest = side;
+            dot.HeightRequest = side;
+            dot.Margin = new Thickness(0, 0, CdsAILabelTokens.InlineGap(size), 0);
             _content.Spacing = CdsSpacing.Spacing02;
             _content.Padding = hasText ? new Thickness(CdsSpacing.Spacing03, 2) : new Thickness(CdsSpacing.Spacing02, 1);
             _hit.Margin = 0;

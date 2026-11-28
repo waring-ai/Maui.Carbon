@@ -49,7 +49,7 @@ internal sealed class CdsFieldIconButton : CdsControl
     readonly Grid _root = new();
     readonly BoxView _fill = new() { InputTransparent = true };
     readonly CdsIcon _icon = new();
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     CdsFieldButtonKind _kind;
     bool _muted;
@@ -63,8 +63,8 @@ internal sealed class CdsFieldIconButton : CdsControl
         AutomationProperties.SetExcludedWithChildren(_icon, true);
         _root.Add(_fill);
         _root.Add(_icon);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
         _root.WidthRequest = width;
         _root.HeightRequest = height;
         SetChrome(_root);

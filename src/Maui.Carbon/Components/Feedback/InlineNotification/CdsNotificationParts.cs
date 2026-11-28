@@ -6,7 +6,7 @@ internal sealed class CdsNotificationCloseButton : CdsControl
     readonly Grid _root = new() { WidthRequest = 48, HeightRequest = 48 };
     readonly BoxView _fill = new() { InputTransparent = true };
     readonly CdsIcon _icon = new(CdsIconName.Close, 16) { InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     CdsNotificationVisuals _visuals = CdsNotificationTokens.Resolve(CdsNotificationKind.Info, false);
 
@@ -16,8 +16,8 @@ internal sealed class CdsNotificationCloseButton : CdsControl
         _hit = CreateHitTarget();
         _root.Add(_fill);
         _root.Add(_icon);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
         HorizontalOptions = LayoutOptions.End;
         VerticalOptions = LayoutOptions.Start;
         SetChrome(_root);
@@ -64,7 +64,7 @@ internal sealed class CdsNotificationAction : CdsControl
     readonly Grid _root = new() { HeightRequest = CdsSizing.Small, MinimumHeightRequest = CdsSizing.Small };
     readonly Border _box = new() { StrokeThickness = 1, StrokeShape = new Microsoft.Maui.Controls.Shapes.Rectangle(), InputTransparent = true };
     readonly CdsText _label = new() { TypeStyle = CdsTypeStyle.BodyCompact01, LineBreakMode = LineBreakMode.NoWrap, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     bool _tertiary;
     bool _lowContrast;
@@ -76,8 +76,8 @@ internal sealed class CdsNotificationAction : CdsControl
         _box.Content = new Grid { Padding = new Thickness(CdsSpacing.Spacing05 - 1, 0), Children = { _label } };
         _hit = CreateHitTarget();
         _root.Add(_box);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
         HorizontalOptions = LayoutOptions.Start;
         SetChrome(_root);
     }

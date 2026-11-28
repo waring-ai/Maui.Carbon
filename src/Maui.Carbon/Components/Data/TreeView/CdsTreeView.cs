@@ -370,10 +370,14 @@ public class CdsTreeView : CdsControl
         host.Add(visual.Fill);
         Grid.SetColumnSpan(visual.Fill, 5);
 
-        visual.ActiveBar = new BoxView { WidthRequest = CdsTreeViewTokens.ActiveBarWidth, HorizontalOptions = LayoutOptions.Start, InputTransparent = true, IsVisible = false };
-        AutomationProperties.SetIsInAccessibleTree(visual.ActiveBar, false);
-        host.Add(visual.ActiveBar);
-        Grid.SetColumnSpan(visual.ActiveBar, 5);
+        // Only the active node's row shows the bar.
+        visual.ActiveBar = new CdsPart<BoxView>(static () =>
+        {
+            var bar = new BoxView { WidthRequest = CdsTreeViewTokens.ActiveBarWidth, HorizontalOptions = LayoutOptions.Start, InputTransparent = true };
+            AutomationProperties.SetIsInAccessibleTree(bar, false);
+            Grid.SetColumnSpan(bar, 5);
+            return bar;
+        }, bar => CdsParts.InsertAfter(host, bar, visual.Fill));
 
         if (row.HasChildren)
         {
@@ -386,12 +390,12 @@ public class CdsTreeView : CdsControl
             };
             host.Add(visual.Chevron, 1, 0);
         }
-        if (withIcons)
+        // The icon column is kept on every row of a tree with icons; a node without an icon leaves it empty.
+        if (withIcons && node.Icon is { } nodeIcon)
         {
-            visual.NodeIcon = new CdsIcon(node.Icon ?? CdsIconName.Document, 16)
+            visual.NodeIcon = new CdsIcon(nodeIcon, 16)
             {
                 VerticalOptions = LayoutOptions.Center,
-                IsVisible = node.Icon is not null,
                 InputTransparent = true,
             };
             host.Add(visual.NodeIcon, 3, 0);
@@ -405,10 +409,6 @@ public class CdsTreeView : CdsControl
         };
         host.Add(visual.Text, 4, 0);
         if (node.Label is { } tip) ToolTipProperties.SetText(visual.Text, tip);
-
-        visual.Ring = new CdsFocusRing(CdsFocusRingStyle.Inset);
-        host.Add(visual.Ring);
-        Grid.SetColumnSpan(visual.Ring, 5);
 
         visual.Hit = new CdsHitTarget { Role = CdsAccessibilityRole.Option, IsEnabled = !node.IsDisabled };
         SemanticProperties.SetDescription(visual.Hit, node.Label);
@@ -430,6 +430,7 @@ public class CdsTreeView : CdsControl
         };
         host.Add(visual.Hit);
         Grid.SetColumnSpan(visual.Hit, 5);
+        visual.Ring = new CdsFocusRingSlot(host, place: static ring => Grid.SetColumnSpan(ring, 5));
 
         if (row.HasChildren)
         {
@@ -463,7 +464,7 @@ public class CdsTreeView : CdsControl
             if (v.NodeIcon is not null) SetColor(v.NodeIcon, CdsIcon.ColorProperty, iconKey);
             var active = ReferenceEquals(ActiveNode, node);
             v.ActiveBar.IsVisible = active;
-            SetColor(v.ActiveBar, BoxView.ColorProperty, CdsTreeViewTokens.ActiveBar);
+            if (v.ActiveBar.View is { } bar) SetColor(bar, BoxView.ColorProperty, CdsTreeViewTokens.ActiveBar);
             v.Ring.IsActive = v.Hit.IsFocused && v.Hit.IsFocusFromKeyboard;
             v.Hit.IsSelected = selected;
         }
@@ -475,11 +476,11 @@ public class CdsTreeView : CdsControl
         public TreeRow Row;
         public Grid Host = null!;
         public BoxView Fill = null!;
-        public BoxView ActiveBar = null!;
+        public CdsPart<BoxView> ActiveBar = null!;
         public CdsIcon? Chevron;
         public CdsIcon? NodeIcon;
         public CdsText Text = null!;
-        public CdsFocusRing Ring = null!;
+        public CdsFocusRingSlot Ring = null!;
         public CdsHitTarget Hit = null!;
         public CdsHitTarget? Toggle;
     }

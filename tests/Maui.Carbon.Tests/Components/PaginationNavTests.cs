@@ -225,9 +225,11 @@ public class PaginationNavTests
         var nav = new CdsPaginationNav { TotalItems = 14, ItemsShown = 7 };
         var picker = Maui.Carbon.Tests.Foundation.ContainerSemanticsAuditTests.Walk(nav).OfType<CdsNativePicker>().First();
         var host = Assert.IsType<Grid>(picker.Parent);
-        var ring = Assert.Single(host.Children.OfType<CdsFocusRing>());
-        Assert.False(ring.IsActive);
+        // The ring is built on the first focus, above the picker.
+        Assert.Empty(host.Children.OfType<CdsFocusRing>());
         ((IView)picker).IsFocused = true;
+        var ring = Assert.Single(host.Children.OfType<CdsFocusRing>());
+        Assert.Same(ring, host.Children[^1]);
         Assert.True(ring.IsActive);
         ((IView)picker).IsFocused = false;
         Assert.False(ring.IsActive);

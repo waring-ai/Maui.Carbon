@@ -1,6 +1,6 @@
 namespace Maui.Carbon.Gallery.Infrastructure;
 
-/// <summary>Flyout header: product name, theme switcher and reduced-motion switch.</summary>
+/// <summary>The side nav's header: product name, theme switcher and reduced-motion switch.</summary>
 public sealed class GalleryFlyoutHeader : ContentView
 {
     public GalleryFlyoutHeader()
@@ -36,8 +36,7 @@ public sealed class GalleryFlyoutHeader : ContentView
         var motion = new CdsButton { Text = "Reduce motion", Kind = CdsButtonKind.Ghost, Size = CdsSize.Sm, IsSelected = false };
         motion.Clicked += (_, _) => CdsMotion.ReducedMotionOverride = motion.IsSelected == true ? true : null;
         stack.Add(motion);
+        // The side nav keeps its header in a fixed row above the scrolling groups, on the nav's own surface.
         Content = stack;
-        // Shell keeps the header fixed and scrolls the page list underneath it, so the header needs its own fill.
-        this.SetDynamicResource(BackgroundColorProperty, CdsColorKeys.Layer01);
     }
 }

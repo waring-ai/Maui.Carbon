@@ -13,9 +13,10 @@ public partial class CdsExpandableTile : CdsTileBase
     readonly ContentView _expandedHost = new() { Padding = new Thickness(CdsSpacing.Spacing05, 0, CdsSpacing.Spacing05, CdsSpacing.Spacing05), IsVisible = false, Opacity = 0 };
     readonly Grid _chevronBox = new() { HeightRequest = 48, MinimumWidthRequest = 48, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.End };
     readonly HorizontalStackLayout _chevronRow = new() { Spacing = 0, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
-    readonly CdsText _chevronText = new() { TypeStyle = CdsTypeStyle.Label01, Tone = CdsTextTone.Secondary, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, CdsSpacing.Spacing03, 0) };
+    // Built when first shown: the chevron has a label only with CollapsedText or ExpandedText.
+    readonly CdsPart<CdsText> _chevronText;
     readonly CdsIcon _chevronIcon = new(CdsIconName.ChevronDown, 16) { AnchorX = 0.5, AnchorY = 0.5 };
-    readonly CdsFocusRing _chevronRing = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _chevronRing;
     readonly CdsHitTarget _tileHit;
     readonly CdsHitTarget _chevronHit;
     bool _interactive;
@@ -33,18 +34,18 @@ public partial class CdsExpandableTile : CdsTileBase
         Stack.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         Grid.SetRow(_expandedHost, 1);
         Stack.Insert(1, _expandedHost);
-        Grid.SetRowSpan(Ring, 2);
 
-        _chevronRow.Add(_chevronText);
+        _chevronText = new(static () => new CdsText { TypeStyle = CdsTypeStyle.Label01, Tone = CdsTextTone.Secondary, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, CdsSpacing.Spacing03, 0) },
+            text => _chevronRow.Insert(0, text));
         _chevronRow.Add(_chevronIcon);
         _chevronRow.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(_chevronRow, true);
         _chevronBox.Add(_chevronRow);
-        _chevronBox.Add(_chevronRing);
 
         _tileHit = CreateHitTarget(CdsAccessibilityRole.Expander);
         _chevronHit = CreateHitTarget(CdsAccessibilityRole.Expander);
         _chevronBox.Add(_chevronHit);
+        _chevronRing = new CdsFocusRingSlot(_chevronBox);
         var pointer = new PointerGestureRecognizer();
         pointer.PointerEntered += (_, _) =>
         {
@@ -72,6 +73,11 @@ public partial class CdsExpandableTile : CdsTileBase
     /// <summary>Whether the tile is currently the interactive variant (only the chevron toggles it).</summary>
     public bool IsInteractiveVariant => _interactive;
 
+    // The ring goes after the expanded content and spans both rows.
+    private protected override int RingIndex => Stack.Children.IndexOf(_expandedHost) + 1;
+
+    private protected override void PlaceRing(CdsFocusRing ring) => Grid.SetRowSpan(ring, 2);
+
     /// <inheritdoc/>
     protected override CdsAILabelSize? DecoratorSize => CdsAILabelSize.Xs;
 
@@ -98,7 +104,7 @@ public partial class CdsExpandableTile : CdsTileBase
         SetColor(_chevronBox, BackgroundColorProperty, visuals.ChevronBackground);
         var visible = Is(CdsInteractionState.FocusVisible);
         _chevronRing.IsActive = visible && _interactive;
-        Ring.IsActive = visible && !_interactive;
+        RingSlot.IsActive = visible && !_interactive;
         var enabled = !Is(CdsInteractionState.Disabled);
         _tileHit.IsEnabled = enabled;
         _chevronHit.IsEnabled = enabled;
@@ -132,12 +138,13 @@ public partial class CdsExpandableTile : CdsTileBase
             hit.IsExpanded = IsExpanded;
         }
         var text = _interactive ? null : IsExpanded ? ExpandedText : CollapsedText;
-        _chevronText.Text = text;
-        _chevronText.IsVisible = !string.IsNullOrEmpty(text);
-        _chevronRow.Padding = _chevronText.IsVisible ? new Thickness(CdsSpacing.Spacing05, 0) : new Thickness(0);
-        _chevronBox.WidthRequest = _chevronText.IsVisible ? -1 : 48;
+        var labelled = !string.IsNullOrEmpty(text);
+        _chevronText.IsVisible = labelled;
+        if (_chevronText.View is { } label) label.Text = text;
+        _chevronRow.Padding = labelled ? new Thickness(CdsSpacing.Spacing05, 0) : new Thickness(0);
+        _chevronBox.WidthRequest = labelled ? -1 : 48;
         // A labelled chevron is wide: reserve its 48px row under the expanded content so the label never covers text.
-        _expandedHost.Padding = new Thickness(CdsSpacing.Spacing05, 0, CdsSpacing.Spacing05, ExpandableTileModel.ExpandedBottomPadding(_chevronText.IsVisible));
+        _expandedHost.Padding = new Thickness(CdsSpacing.Spacing05, 0, CdsSpacing.Spacing05, ExpandableTileModel.ExpandedBottomPadding(labelled));
         RefreshVisuals();
     }
 

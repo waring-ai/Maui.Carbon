@@ -17,9 +17,10 @@ public class CdsSwitcherItem : CdsShellItem
         propertyChanged: static (b, _, _) => ((CdsSwitcherItem)b).Update());
 
     readonly Grid _root = new() { HeightRequest = UIShellModel.SideNavRowHeight };
-    readonly BoxView _fill = new() { InputTransparent = true };
+    // Built when first shown: the fill on hover, press or selection, and the ring on keyboard focus.
+    readonly CdsPart<BoxView> _fill;
     readonly CdsText _label = new("", CdsTypeStyle.HeadingCompact01) { LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(CdsSpacing.Spacing05, 0), InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
 
     /// <summary>Creates an empty item.</summary>
@@ -28,10 +29,10 @@ public class CdsSwitcherItem : CdsShellItem
         HorizontalOptions = LayoutOptions.Fill;
         AutomationProperties.SetExcludedWithChildren(_label, true);
         _hit = CreateHitTarget(CdsAccessibilityRole.Link);
-        _root.Add(_fill);
         _root.Add(_label);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _fill = new(static () => new BoxView { InputTransparent = true }, fill => _root.Insert(0, fill));
+        _ring = new CdsFocusRingSlot(_root);
         SetChrome(_root);
         Update();
     }
@@ -57,8 +58,8 @@ public class CdsSwitcherItem : CdsShellItem
     protected override void ApplyVisuals()
     {
         var v = CdsUIShellTokens.SwitcherItem(State, IsActive);
-        SetColor(_fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         _fill.IsVisible = v.Background is not null;
+        if (_fill.View is { } fill) SetColor(fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         SetColor(_label, Label.TextColorProperty, v.Foreground);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
     }

@@ -30,10 +30,12 @@ public class CdsHeaderMenuItem : CdsShellItem
         nameof(Href), typeof(string), typeof(CdsHeaderMenuItem), null);
 
     readonly Grid _root = new();
-    readonly BoxView _fill = new() { InputTransparent = true };
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-    readonly BoxView _bar = new() { InputTransparent = true, IsVisible = false };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    // Built when first shown: the fill on hover or selection, the bar on the current link, and the ring on keyboard focus
+    // or keyboard highlight.
+    readonly CdsPart<BoxView> _fill;
+    readonly CdsPart<BoxView> _bar;
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     CdsShellPresentation _presentation = CdsShellPresentation.Bar;
     bool _highlighted;
@@ -46,11 +48,15 @@ public class CdsHeaderMenuItem : CdsShellItem
         VerticalOptions = LayoutOptions.Fill;
         AutomationProperties.SetExcludedWithChildren(_label, true);
         _hit = CreateHitTarget(CdsAccessibilityRole.Link);
-        _root.Add(_fill);
         _root.Add(_label);
-        _root.Add(_bar);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _fill = new(static () => new BoxView { InputTransparent = true }, fill => _root.Insert(0, fill));
+        _bar = new(static () => new BoxView { InputTransparent = true }, bar =>
+        {
+            CdsParts.InsertBefore(_root, bar, _ring?.Ring, _hit);
+            PlaceBar(bar);
+        });
+        _ring = new CdsFocusRingSlot(_root);
         SetChrome(_root);
         Update();
     }
@@ -140,11 +146,11 @@ public class CdsHeaderMenuItem : CdsShellItem
             CdsShellPresentation.SideNav => CdsUIShellTokens.SideNavRow(State, false) with { Bar = IsActive ? CdsColorKeys.BorderInteractive : null, Foreground = IsActive ? CdsColorKeys.TextPrimary : CdsUIShellTokens.SideNavRow(State, false).Foreground },
             _ => CdsUIShellTokens.HeaderMenuItem(State, IsActive),
         };
-        SetColor(_fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         _fill.IsVisible = v.Background is not null;
+        if (_fill.View is { } fill) SetColor(fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         SetColor(_label, Label.TextColorProperty, v.Foreground);
-        SetColor(_bar, BoxView.ColorProperty, v.Bar ?? CdsColorKeys.BorderInteractive);
         _bar.IsVisible = v.Bar is not null;
+        if (_bar.View is { } bar) SetColor(bar, BoxView.ColorProperty, v.Bar ?? CdsColorKeys.BorderInteractive);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible) || (dropdown && _highlighted && ShowHighlightRing);
     }
 
@@ -159,33 +165,32 @@ public class CdsHeaderMenuItem : CdsShellItem
                 _root.HeightRequest = -1;
                 _label.TypeStyle = CdsTypeStyle.BodyCompact01;
                 _label.Margin = new Thickness(CdsSpacing.Spacing05, 0);
-                _bar.HeightRequest = 3;
-                _bar.WidthRequest = -1;
-                _bar.HorizontalOptions = LayoutOptions.Fill;
-                _bar.VerticalOptions = LayoutOptions.End;
                 break;
             case CdsShellPresentation.Dropdown:
                 _root.HeightRequest = UIShellModel.HeaderMenuItemHeight;
                 _label.TypeStyle = CdsTypeStyle.BodyCompact01;
                 _label.Margin = new Thickness(CdsSpacing.Spacing05, 0);
-                _bar.HeightRequest = -1;
-                _bar.WidthRequest = 3;
-                _bar.HorizontalOptions = LayoutOptions.Start;
-                _bar.VerticalOptions = LayoutOptions.Fill;
                 break;
             default:
                 _root.HeightRequest = UIShellModel.SideNavRowHeight;
                 _label.TypeStyle = _inMenu ? CdsTypeStyle.BodyCompact01 : CdsTypeStyle.HeadingCompact01;
                 _label.Margin = new Thickness(_inMenu ? 68 : CdsSpacing.Spacing05, 0, CdsSpacing.Spacing05, 0);
-                _bar.HeightRequest = -1;
-                _bar.WidthRequest = 3;
-                _bar.HorizontalOptions = LayoutOptions.Start;
-                _bar.VerticalOptions = LayoutOptions.Fill;
                 break;
         }
+        if (_bar.View is { } bar) PlaceBar(bar);
         // Dropdown and side-nav rows are full width; header links hug their text. Decided while measuring, so the app's
         // HorizontalOptions are never overwritten.
         SetChrome(_root, fillsWidth: _presentation != CdsShellPresentation.Bar);
         RefreshVisuals();
+    }
+
+    // An underline in the header bar, a start bar in the dropdown and the side nav.
+    void PlaceBar(BoxView bar)
+    {
+        var underline = _presentation == CdsShellPresentation.Bar;
+        bar.HeightRequest = underline ? 3 : -1;
+        bar.WidthRequest = underline ? -1 : 3;
+        bar.HorizontalOptions = underline ? LayoutOptions.Fill : LayoutOptions.Start;
+        bar.VerticalOptions = underline ? LayoutOptions.End : LayoutOptions.Fill;
     }
 }

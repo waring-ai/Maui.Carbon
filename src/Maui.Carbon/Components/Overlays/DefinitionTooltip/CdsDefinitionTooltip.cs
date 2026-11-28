@@ -72,7 +72,7 @@ public class CdsDefinitionTooltip : CdsControl
         VerticalOptions = LayoutOptions.End,
         InputTransparent = true,
     };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     readonly CdsTooltipTimer _timer = new();
     CdsOverlay? _overlay;
@@ -90,8 +90,8 @@ public class CdsDefinitionTooltip : CdsControl
         _text.Add(_line);
         _term.SizeChanged += (_, _) => _line.WidthRequest = Math.Max(0, _term.Width);
         _root.Add(_text);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
         SetChrome(_root);
         _timer.Changed += (_, _) => UpdateOpen();
         Loaded += (_, _) => { if (IsOpen) Show(); };

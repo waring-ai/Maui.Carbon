@@ -23,13 +23,16 @@ public abstract class CdsSideNavRow : CdsShellItem
         propertyChanged: static (b, _, _) => ((CdsSideNavRow)b).UpdateRow());
 
     readonly Grid _row = new();
-    readonly BoxView _fill = new() { InputTransparent = true };
-    readonly BoxView _bar = new() { WidthRequest = 3, HorizontalOptions = LayoutOptions.Start, InputTransparent = true, IsVisible = false };
-    readonly CdsIcon _icon = new(CdsIconName.Add, 16) { VerticalOptions = LayoutOptions.Center, InputTransparent = true, IsVisible = false };
+    // Built when first shown: the fill on hover or selection, the bar on the current row, the icon when Icon is set, and
+    // the ring on keyboard focus.
+    readonly CdsPart<BoxView> _fill;
+    readonly CdsPart<BoxView> _bar;
+    readonly CdsPart<CdsIcon> _icon;
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     double _indent = -1;
+    double _height = -1;
 
     /// <summary>Creates a row with the given accessibility role.</summary>
     protected CdsSideNavRow(CdsAccessibilityRole role)
@@ -38,17 +41,22 @@ public abstract class CdsSideNavRow : CdsShellItem
         _row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         _row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        AutomationProperties.SetExcludedWithChildren(_icon, true);
         AutomationProperties.SetExcludedWithChildren(_label, true);
         _hit = CreateHitTarget(role);
 
         var content = new Grid();
-        content.Add(_fill);
-        content.Add(_bar);
         content.Add(_row);
-        content.Add(_ring);
         content.Add(_hit);
-        _row.Add(_icon, 0);
+        _fill = new(static () => new BoxView { InputTransparent = true }, fill => content.Insert(0, fill));
+        _bar = new(static () => new BoxView { WidthRequest = 3, HorizontalOptions = LayoutOptions.Start, InputTransparent = true },
+            bar => CdsParts.InsertAfter(content, bar, _fill.View));
+        _ring = new CdsFocusRingSlot(content);
+        _icon = new(static () =>
+        {
+            var icon = new CdsIcon(CdsIconName.Add, 16) { VerticalOptions = LayoutOptions.Center, InputTransparent = true, Margin = new Thickness(0, 0, CdsSpacing.Spacing06, 0) };
+            AutomationProperties.SetExcludedWithChildren(icon, true);
+            return icon;
+        }, icon => _row.Insert(0, icon));
         _row.Add(_label, 1);
         SetChrome(WrapChrome(content));
     }
@@ -91,6 +99,14 @@ public abstract class CdsSideNavRow : CdsShellItem
         }
     }
 
+    /// <summary>
+    /// Whether the row's size is set from outside: its fixed height and the width of the list it fills. The side nav's lists
+    /// then give the row a fixed layout constraint, which stops a change inside it (the current row's label turning
+    /// semibold, a fill or bar appearing) from invalidating the measure of every row of the side nav; the row lays itself out
+    /// again on its own. A menu is not: its height includes its open items.
+    /// </summary>
+    internal virtual bool HasFixedSize => true;
+
     /// <summary>Lets a subclass add content below the row (a menu's items). Runs while the base constructor builds the chrome.</summary>
     protected virtual View WrapChrome(View row) => row;
 
@@ -125,12 +141,12 @@ public abstract class CdsSideNavRow : CdsShellItem
     protected override void ApplyVisuals()
     {
         var v = Resolve();
-        SetColor(_fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         _fill.IsVisible = v.Background is not null;
-        SetColor(_bar, BoxView.ColorProperty, v.Bar ?? CdsColorKeys.BorderInteractive);
+        if (_fill.View is { } fill) SetColor(fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         _bar.IsVisible = v.Bar is not null;
+        if (_bar.View is { } bar) SetColor(bar, BoxView.ColorProperty, v.Bar ?? CdsColorKeys.BorderInteractive);
         SetColor(_label, Label.TextColorProperty, v.Foreground);
-        SetColor(_icon, CdsIcon.ColorProperty, v.Icon);
+        if (_icon.View is { } icon) SetColor(icon, CdsIcon.ColorProperty, v.Icon);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
     }
 
@@ -139,12 +155,19 @@ public abstract class CdsSideNavRow : CdsShellItem
     {
         _label.Text = Text;
         _label.TypeStyle = LabelStyle;
-        _icon.Icon = Icon;
         _icon.IsVisible = Icon is not null;
-        _icon.Margin = new Thickness(0, 0, CdsSpacing.Spacing06, 0);
+        if (_icon.View is { } icon) icon.Icon = Icon;
         var start = _indent >= 0 ? _indent : CdsSpacing.Spacing05;
         _row.Padding = new Thickness(start, 0, CdsSpacing.Spacing05, 0);
-        _row.HeightRequest = IsLarge ? UIShellModel.SideNavLargeRowHeight : UIShellModel.SideNavRowHeight;
+        var height = IsLarge ? UIShellModel.SideNavLargeRowHeight : UIShellModel.SideNavRowHeight;
+        if (height != _height)
+        {
+            var resized = _height >= 0;
+            _height = height;
+            _row.HeightRequest = height;
+            // The row's own size changed, which its fixed constraint keeps from reaching the list: tell the list.
+            if (resized) ((IView)this).InvalidateMeasure();
+        }
         SemanticProperties.SetDescription(_hit, Text);
         ToolTipProperties.SetText(_hit, Text ?? string.Empty);
         _hit.CurrentKind = IsActive ? CdsCurrentKind.Page : CdsCurrentKind.None;

@@ -11,10 +11,12 @@ internal sealed class CdsSnippetAction : CdsControl
     readonly Grid _root = new();
     readonly BoxView _fill = new() { InputTransparent = true };
     readonly HorizontalStackLayout _row = new() { Spacing = CdsSpacing.Spacing03, InputTransparent = true, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
-    readonly CdsText _label = new() { TypeStyle = CdsTypeStyle.BodyCompact01, VerticalOptions = LayoutOptions.Center, IsVisible = false, InputTransparent = true };
+    // Only Show more / Show less has a label; the copy buttons are icon-only.
+    readonly CdsPart<CdsText> _label;
     readonly CdsIcon _icon = new() { VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
+    string? _text;
 
     public CdsSnippetAction(double width, double height, CdsIconName icon, string? text = null)
     {
@@ -22,17 +24,21 @@ internal sealed class CdsSnippetAction : CdsControl
         _root.HeightRequest = height;
         if (width > 0) _root.WidthRequest = width;
         _icon.Icon = icon;
-        _label.Text = text;
-        _label.IsVisible = !string.IsNullOrEmpty(text);
-        if (!string.IsNullOrEmpty(text)) _row.Margin = new Thickness(CdsSpacing.Spacing05, 0);
         AutomationProperties.SetExcludedWithChildren(_fill, true);
         AutomationProperties.SetExcludedWithChildren(_row, true);
-        _row.Add(_label);
         _row.Add(_icon);
+        _label = new(static () => new CdsText { TypeStyle = CdsTypeStyle.BodyCompact01, VerticalOptions = LayoutOptions.Center, InputTransparent = true },
+            label => _row.Insert(0, label));
+        _text = text;
+        if (!string.IsNullOrEmpty(text))
+        {
+            _label.Ensure().Text = text;
+            _row.Margin = new Thickness(CdsSpacing.Spacing05, 0);
+        }
         _root.Add(_fill);
         _root.Add(_row);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
         SetChrome(_root);
         RefreshVisuals();
     }
@@ -41,12 +47,16 @@ internal sealed class CdsSnippetAction : CdsControl
 
     public string? Text
     {
-        get => _label.Text;
+        get => _text;
         set
         {
-            _label.Text = value;
+            _text = value;
+            var built = _label.View is not null;
+            if (!string.IsNullOrEmpty(value)) _label.Ensure().Text = value;
+            else if (_label.View is { } label) label.Text = value;
             _label.IsVisible = !string.IsNullOrEmpty(value);
             SemanticProperties.SetDescription(_hit, value);
+            if (!built && _label.View is not null) RefreshVisuals();
         }
     }
 
@@ -78,7 +88,7 @@ internal sealed class CdsSnippetAction : CdsControl
     {
         var disabled = Is(CdsInteractionState.Disabled);
         SetColor(_fill, BoxView.ColorProperty, CdsCodeSnippetTokens.Fill(State));
-        SetColor(_label, Label.TextColorProperty, CdsCodeSnippetTokens.Text(disabled));
+        if (_label.View is { } label) SetColor(label, Label.TextColorProperty, CdsCodeSnippetTokens.Text(disabled));
         SetColor(_icon, CdsIcon.ColorProperty, CdsCodeSnippetTokens.Icon(disabled));
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
     }

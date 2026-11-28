@@ -10,7 +10,7 @@ public partial class CdsCheckbox : CdsControl
     readonly Grid _root = new() { RowSpacing = 0, ColumnSpacing = 0 };
     readonly Grid _boxHost = new() { WidthRequest = 16, HeightRequest = 16, VerticalOptions = LayoutOptions.Start, HorizontalOptions = LayoutOptions.Start };
     readonly CdsCheckGlyph _box = new();
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Offset, CdsRadius.Checkbox);
+    readonly CdsFocusRingSlot _ring;
     // The label and the message row are created when first shown: a table's row checkboxes hide their label and never
     // have a message.
     CdsText? _label;
@@ -33,7 +33,7 @@ public partial class CdsCheckbox : CdsControl
         _root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 
         _boxHost.Add(_box);
-        _boxHost.Add(_ring);
+        _ring = new CdsFocusRingSlot(_boxHost, CdsFocusRingStyle.Offset, CdsRadius.Checkbox);
         AutomationProperties.SetExcludedWithChildren(_boxHost, true);
 
         _hit = CreateHitTarget(CdsAccessibilityRole.Checkbox);

@@ -39,11 +39,13 @@ public partial class CdsDatePicker : CdsFormField
     readonly Grid _fields = new() { ColumnSpacing = 1, HorizontalOptions = LayoutOptions.Start };
     // Fluid range: the 1px split on the start edge of the end field (drawn over it, as Carbon's border-inline-start is),
     // the picker-level outline and message under both fields, and the field-01 fill of a taller cell.
-    readonly BoxView _rangeDivider = new() { WidthRequest = 1, HorizontalOptions = LayoutOptions.Start, InputTransparent = true, IsVisible = false };
-    readonly CdsFluidGroupMessage _fluidMessage = new();
-    readonly CdsFocusRing _fluidRing = new(CdsFocusRingStyle.Inset);
-    readonly Grid _fluidFill = new() { InputTransparent = true, IsVisible = false };
-    readonly CdsText _message = new() { TypeStyle = CdsTypeStyle.HelperText01, Tone = CdsTextTone.Helper, IsVisible = false, Margin = new Thickness(0, CdsSpacing.Spacing02, 0, 0) };
+    // Built when first shown: a default picker shows none of the fluid parts, and the message only with helper, error or
+    // warning text.
+    readonly CdsPart<BoxView> _rangeDivider;
+    readonly CdsPart<CdsFluidGroupMessage> _fluidMessage;
+    readonly CdsFocusRingSlot _fluidRing;
+    readonly CdsPart<Grid> _fluidFill;
+    readonly CdsPart<CdsText> _message;
     CdsDateEntryError _startError;
     CdsDateEntryError _endError;
     bool _startFocused;
@@ -102,7 +104,8 @@ public partial class CdsDatePicker : CdsFormField
         _fields.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _fields.Add(Chrome, 0);
         _fields.Add(EndChrome, 1);
-        _fields.Add(_rangeDivider, 1);
+        _rangeDivider = new(static () => new BoxView { WidthRequest = 1, HorizontalOptions = LayoutOptions.Start, InputTransparent = true },
+            divider => _fields.Add(divider, 1));
 
         _root = new Grid { RowSpacing = 0, HorizontalOptions = LayoutOptions.Start };
         var root = _root;
@@ -112,13 +115,30 @@ public partial class CdsDatePicker : CdsFormField
         // Fluid: the picker fills its cell (Carbon's block-size: 100%); the rest below the fields is field-01.
         root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         root.Add(_fields, 0, 0);
-        root.Add(_fluidMessage, 0, 1);
-        root.Add(_message, 0, 2);
-        root.Add(_fluidFill, 0, 3);
-        root.Add(_fluidRing, 0, 0);
-        Grid.SetRowSpan(_fluidRing, 2);
-        CdsTokens.SetColor(_fluidFill, BackgroundColorProperty, CdsColorKeys.Field01);
+        // Parts built later keep the row order: group message, message, fill, and last the ring over the fields and group
+        // message.
+        _fluidRing = new CdsFocusRingSlot(root, place: ring => Grid.SetRowSpan(ring, 2));
         _fluidRing.SetColorKey(CdsColorKeys.SupportError);
+        _fluidFill = new(static () =>
+        {
+            var fill = new Grid { InputTransparent = true };
+            CdsTokens.SetColor(fill, BackgroundColorProperty, CdsColorKeys.Field01);
+            return fill;
+        }, fill =>
+        {
+            Grid.SetRow(fill, 3);
+            CdsParts.InsertBefore(_root, fill, _fluidRing.Ring);
+        });
+        _message = new(static () => new CdsText { TypeStyle = CdsTypeStyle.HelperText01, Tone = CdsTextTone.Helper, Margin = new Thickness(0, CdsSpacing.Spacing02, 0, 0) }, message =>
+        {
+            Grid.SetRow(message, 2);
+            CdsParts.InsertBefore(_root, message, _fluidFill.View, _fluidRing.Ring);
+        });
+        _fluidMessage = new(static () => new CdsFluidGroupMessage(), message =>
+        {
+            Grid.SetRow(message, 1);
+            CdsParts.InsertBefore(_root, message, _message.View, _fluidFill.View, _fluidRing.Ring);
+        });
 
         Loaded += (_, _) => Dispatcher.Dispatch(SyncCalendar);
         Unloaded += (_, _) => HideCalendar(keepOpenFlag: true);
@@ -198,19 +218,19 @@ public partial class CdsDatePicker : CdsFormField
     bool UsesGroupMessage => IsFluidMode && IsRange;
 
     /// <summary>The picker-level message row of a fluid range (for tests).</summary>
-    internal CdsFluidGroupMessage FluidMessage => _fluidMessage;
+    internal CdsFluidGroupMessage? FluidMessage => _fluidMessage.View;
 
-    /// <summary>The 1px split between the halves of a fluid range (for tests).</summary>
-    internal BoxView RangeDivider => _rangeDivider;
+    /// <summary>The 1px split between the halves of a fluid range, or <c>null</c> until it first shows (for tests).</summary>
+    internal BoxView? RangeDivider => _rangeDivider.View;
 
     /// <summary>The calendar icon slots of the two fields: the 16px host of each icon, hidden with it (for tests).</summary>
     internal (View Start, View End) CalendarIcons => (_startIconHost, _endIconHost);
 
     /// <inheritdoc/>
-    protected override string? HintText() => IsFluidMode ? FluidHint(Chrome) : _message.IsVisible ? _message.Text : null;
+    protected override string? HintText() => IsFluidMode ? FluidHint(Chrome) : _message.View is { IsVisible: true } message ? message.Text : null;
 
     // A field's own message first, else the picker-level one under a fluid range.
-    string? FluidHint(CdsFieldChrome chrome) => chrome.CurrentMessage ?? (UsesGroupMessage ? _fluidMessage.Message : null);
+    string? FluidHint(CdsFieldChrome chrome) => chrome.CurrentMessage ?? (UsesGroupMessage ? _fluidMessage.View?.Message : null);
 
     // ---- construction helpers ----
 
@@ -337,9 +357,12 @@ public partial class CdsDatePicker : CdsFormField
         else if (warn && !string.IsNullOrEmpty(WarnText)) (text, key) = (WarnText, CdsColorKeys.TextPrimary);
         else (text, key) = (HelperText, disabled ? CdsColorKeys.TextDisabled : CdsColorKeys.TextHelper);
         if (IsFluidMode) text = null; // fluid: the first field shows the message inside itself
-        _message.Text = text;
         _message.IsVisible = !string.IsNullOrEmpty(text);
-        SetColor(_message, Microsoft.Maui.Controls.Label.TextColorProperty, key);
+        if (_message.View is { } message)
+        {
+            message.Text = text;
+            SetColor(message, Microsoft.Maui.Controls.Label.TextColorProperty, key);
+        }
     }
 
     /// <inheritdoc/>
@@ -374,7 +397,8 @@ public partial class CdsDatePicker : CdsFormField
         Chrome.Apply(shared | startStatus | (_startFocused ? CdsInteractionState.Focused : 0) | (_startHover ? CdsInteractionState.Hover : 0));
         EndChrome.Apply(shared | endStatus | (_endFocused ? CdsInteractionState.Focused : 0) | (_endHover ? CdsInteractionState.Hover : 0));
 
-        _fluidMessage.Apply(groupInvalid, groupWarn, groupInvalid ? InvalidText : WarnText);
+        if (groupInvalid || groupWarn || _fluidMessage.View is not null)
+            _fluidMessage.Ensure().Apply(groupInvalid, groupWarn, groupInvalid ? InvalidText : WarnText);
         _fluidRing.IsActive = groupInvalid;
         ApplyRangeDivider(groupInvalid || groupWarn);
 
@@ -388,13 +412,13 @@ public partial class CdsDatePicker : CdsFormField
     // picker-level message shows, and gone next to a field with its own error outline.
     void ApplyRangeDivider(bool groupMessage)
     {
-        if (!_rangeDivider.IsVisible) return;
+        if (_rangeDivider.View is not { IsVisible: true } divider) return;
         var active = IsEnabled && !IsReadOnly;
         var key = active && (StartInputInvalid || EndInputInvalid) ? null
             : IsReadOnly && !groupMessage ? CdsColorKeys.BorderSubtle01
             : CdsColorKeys.BorderStrong01;
-        SetColor(_rangeDivider, BoxView.ColorProperty, key);
-        _rangeDivider.Margin = groupMessage ? new Thickness(0, CdsSpacing.Spacing03) : new Thickness(0);
+        SetColor(divider, BoxView.ColorProperty, key);
+        divider.Margin = groupMessage ? new Thickness(0, CdsSpacing.Spacing03) : new Thickness(0);
     }
 
     /// <inheritdoc/>

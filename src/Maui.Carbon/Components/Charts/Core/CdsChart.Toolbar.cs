@@ -73,11 +73,12 @@ public abstract partial class CdsChart
             var index = i;
             grid.Headers.Add(new CdsDataTableHeader { Key = "c" + i, Header = table.Headers[i], ValueSelector = row => ((string[])row)[index] });
         }
-        _tableModal.Label = Title;
-        _tableModal.Heading = "Tabular representation";
-        _tableModal.PrimaryButtonText = "Download as CSV";
-        _tableModal.Body = grid;
-        _tableModal.IsOpen = true;
+        var modal = _tableModal.Ensure();
+        modal.Label = Title;
+        modal.Heading = "Tabular representation";
+        modal.PrimaryButtonText = "Download as CSV";
+        modal.Body = grid;
+        modal.IsOpen = true;
     }
 
     /// <summary>Makes the chart fill the page, or returns it ("Make fullscreen" / "Exit fullscreen"). Needs a loaded chart.</summary>
@@ -156,10 +157,11 @@ public abstract partial class CdsChart
         // The export shows the title, legend and graph: not the toolbar, a tooltip or the focus ring.
         var toolbarOpacity = _toolbar.Opacity;
         var tooltip = _tooltip.IsVisible;
-        var ring = _ring.IsVisible;
+        var ring = _ring.Ring;
+        var ringVisible = ring?.IsVisible == true;
         _toolbar.Opacity = 0;
         _tooltip.IsVisible = false;
-        _ring.IsVisible = false;
+        if (ring is not null) ring.IsVisible = false;
         try
         {
             var shot = await _root.CaptureAsync();
@@ -177,7 +179,7 @@ public abstract partial class CdsChart
         {
             _toolbar.Opacity = toolbarOpacity;
             _tooltip.IsVisible = tooltip;
-            _ring.IsVisible = ring;
+            if (ring is not null) ring.IsVisible = ringVisible;
         }
     }
 }

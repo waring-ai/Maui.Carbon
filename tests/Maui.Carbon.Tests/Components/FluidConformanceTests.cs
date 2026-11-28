@@ -80,10 +80,11 @@ public class FluidConformanceTests
         var fields = Private<Grid>(picker, "_fields");
         Assert.Equal(Token(CdsColorKeys.Field01), fields.BackgroundColor);
         Assert.Equal(0, fields.ColumnSpacing);
-        Assert.True(picker.RangeDivider.IsVisible);
-        Assert.Equal(Token(CdsColorKeys.BorderSubtle01), picker.RangeDivider.Color);
+        var divider = Assert.IsType<BoxView>(picker.RangeDivider);
+        Assert.True(divider.IsVisible);
+        Assert.Equal(Token(CdsColorKeys.BorderSubtle01), divider.Color);
         picker.IsReadOnly = false;
-        Assert.Equal(Token(CdsColorKeys.BorderStrong01), picker.RangeDivider.Color);
+        Assert.Equal(Token(CdsColorKeys.BorderStrong01), divider.Color);
     }
 
     // ---- CA-38: pointer opens the calendar; the icon stays in fluid invalid and warning states ----
@@ -144,23 +145,25 @@ public class FluidConformanceTests
         });
         var start = FluidProbe.ChromeOf(picker);
         var end = Private<CdsFieldChrome>(picker, "EndChrome");
-        Assert.Equal("Choose a period of 92 days or less", picker.FluidMessage.Message);
+        Assert.Equal("Choose a period of 92 days or less", picker.FluidMessage?.Message);
         Assert.Null(start.CurrentMessage);
         Assert.Null(end.CurrentMessage);
-        Assert.True(Private<CdsFocusRing>(picker, "_fluidRing").IsActive);
+        Assert.True(Private<CdsFocusRingSlot>(picker, "_fluidRing").IsActive);
         // The bottom rules go and the split becomes an inset line.
         Assert.Equal(0, start.Rule.Opacity);
         Assert.Equal(0, end.Rule.Opacity);
-        Assert.Equal(new Thickness(0, 8), picker.RangeDivider.Margin);
+        Assert.Equal(new Thickness(0, 8), picker.RangeDivider?.Margin);
     }
 
     [Fact]
     public void FluidRangeWarningDrawsARuleUnderTheMessage()
     {
         var picker = Themed(new CdsFluidDatePicker { Type = CdsDatePickerType.Range, IsWarning = true, WarnText = "Long period" });
-        Assert.Equal("Long period", picker.FluidMessage.Message);
-        Assert.True(picker.FluidMessage.ShowsRule);
-        Assert.False(Private<CdsFocusRing>(picker, "_fluidRing").IsActive);
+        Assert.Equal("Long period", picker.FluidMessage?.Message);
+        Assert.True(picker.FluidMessage?.ShowsRule);
+        // A warning draws no outline: the ring is not built.
+        Assert.False(Private<CdsFocusRingSlot>(picker, "_fluidRing").IsActive);
+        Assert.Null(Private<CdsFocusRingSlot>(picker, "_fluidRing").Ring);
     }
 
     [Fact]
@@ -176,7 +179,8 @@ public class FluidConformanceTests
         });
         var start = FluidProbe.ChromeOf(picker);
         var end = Private<CdsFieldChrome>(picker, "EndChrome");
-        Assert.Null(picker.FluidMessage.Message);
+        // No picker-level message: its row is not built.
+        Assert.Null(picker.FluidMessage);
         Assert.Null(start.CurrentMessage);
         Assert.Equal("End date must be after the start date", end.CurrentMessage);
         Assert.True(picker.EndInputInvalid);
@@ -208,7 +212,7 @@ public class FluidConformanceTests
             var fields = Private<Grid>(picker, "_fields");
             Assert.Equal(0, fields.ColumnSpacing);
             Assert.NotEqual(Token(CdsColorKeys.BorderStrong01), fields.BackgroundColor);
-            Assert.False(picker.RangeDivider.IsVisible);
+            Assert.Null(picker.RangeDivider);
         }
         Assert.Equal(0, Private<Grid>(new CdsDatePicker(), "_fields").ColumnSpacing);
         Assert.Equal(1, Private<Grid>(new CdsDatePicker { Type = CdsDatePickerType.Range }, "_fields").ColumnSpacing);
@@ -275,7 +279,8 @@ public class FluidConformanceTests
         var time = new CdsFluidTimePicker();
         var root = Private<Grid>(time, "_root");
         Assert.Equal(GridUnitType.Star, Assert.Single(root.RowDefinitions).Height.GridUnitType);
-        Assert.True(Private<Grid>(new CdsFluidDatePicker(), "_fluidFill").IsVisible);
+        Assert.True(Private<CdsPart<Grid>>(new CdsFluidDatePicker(), "_fluidFill").IsVisible);
+        Assert.Null(Private<CdsPart<Grid>>(new CdsDatePicker(), "_fluidFill").View);
     }
 
     // ---- CA-45: fluid time picker invalid and warning ----
@@ -286,13 +291,14 @@ public class FluidConformanceTests
         var picker = Themed(new CdsFluidTimePicker { Label = "Start time", IsWarning = true, WarnText = "Backups also run at 3:00." });
         var time = FluidProbe.ChromeOf(picker);
         var period = FluidProbe.ChromeOf(Private<CdsSelect>(picker, "PeriodSelect"));
-        Assert.Equal("Backups also run at 3:00.", picker.FluidMessage.Message);
-        Assert.True(picker.FluidMessage.ShowsRule);
+        Assert.Equal("Backups also run at 3:00.", picker.FluidMessage?.Message);
+        Assert.True(picker.FluidMessage?.ShowsRule);
         Assert.Equal(0, time.Rule.Opacity);
         Assert.Equal(0, period.Rule.Opacity);
         Assert.Equal(new Thickness(0, 8), picker.FluidDividers.Period.Margin);
 
         picker.IsWarning = false;
+        Assert.NotNull(picker.FluidMessage);
         Assert.Null(picker.FluidMessage.Message);
         Assert.Equal(1, time.Rule.Opacity);
         Assert.Equal(1, period.Rule.Opacity);
@@ -303,8 +309,8 @@ public class FluidConformanceTests
     public void FluidTimePickerInvalidHasNoRuleUnderTheMessage()
     {
         var picker = Themed(new CdsFluidTimePicker { Label = "Start time", IsInvalid = true, InvalidText = "Enter a time" });
-        Assert.Equal("Enter a time", picker.FluidMessage.Message);
-        Assert.False(picker.FluidMessage.ShowsRule);
+        Assert.Equal("Enter a time", picker.FluidMessage?.Message);
+        Assert.False(picker.FluidMessage?.ShowsRule);
     }
 
     // ---- CA-46: disabled fluid number input and search keep a subtle rule ----

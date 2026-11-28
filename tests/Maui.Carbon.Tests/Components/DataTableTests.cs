@@ -565,8 +565,9 @@ public class DataTableTests
         Assert.DoesNotContain(nameof(CdsDataTable.TotalRowCount), changed);
         Assert.Equal("Showing 2 of 3", shown.Text);
 
-        // The toolbar search does the same.
-        table.SearchField.Text = "prod";
+        // The toolbar search does the same (it is built when the table becomes searchable).
+        table.IsSearchable = true;
+        table.SearchField!.Text = "prod";
         Assert.Equal(1, table.VisibleRowCount);
         Assert.Equal("Showing 1 of 3", shown.Text);
 

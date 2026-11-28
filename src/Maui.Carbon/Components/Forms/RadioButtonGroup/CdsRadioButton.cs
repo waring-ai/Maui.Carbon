@@ -45,7 +45,7 @@ public class CdsRadioButton : CdsControl
     readonly Grid _root = new() { ColumnSpacing = 0, RowSpacing = 0 };
     readonly Grid _circleHost = new() { WidthRequest = 18, HeightRequest = 18, VerticalOptions = LayoutOptions.Start, HorizontalOptions = LayoutOptions.Start };
     readonly CdsRadioGlyph _circle = new();
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Offset, CdsRadius.Circle(18));
+    readonly CdsFocusRingSlot _ring;
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.WordWrap, VerticalOptions = LayoutOptions.Start };
     readonly CdsHitTarget _hit;
     CdsDecoratedRow? _row;
@@ -57,7 +57,7 @@ public class CdsRadioButton : CdsControl
         _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         _circleHost.Add(_circle);
-        _circleHost.Add(_ring);
+        _ring = new CdsFocusRingSlot(_circleHost, CdsFocusRingStyle.Offset, CdsRadius.Circle(18));
         _label.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(_circleHost, true);
         AutomationProperties.SetExcludedWithChildren(_label, true);

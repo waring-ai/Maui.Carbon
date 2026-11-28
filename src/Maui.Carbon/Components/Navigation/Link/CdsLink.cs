@@ -51,15 +51,9 @@ public class CdsLink : CdsControl
 
     readonly Grid _root = new() { HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Start };
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.WordWrap, VerticalOptions = LayoutOptions.Center };
-    readonly CdsIcon _icon = new() { IsVisible = false, HorizontalOptions = LayoutOptions.Start };
-    readonly Border _focus = new()
-    {
-        StrokeThickness = 1,
-        BackgroundColor = Colors.Transparent,
-        InputTransparent = true,
-        IsVisible = false,
-        Margin = new Thickness(-1),
-    };
+    // Built when first shown: the icon when Icon is set, and the focus outline on keyboard focus.
+    readonly CdsPart<CdsIcon> _icon;
+    readonly CdsPart<Border> _focus;
     readonly CdsHitTarget _hit;
 
     /// <summary>Creates a link.</summary>
@@ -68,17 +62,30 @@ public class CdsLink : CdsControl
         _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _root.Add(_label, 0);
-        _root.Add(_icon, 1);
         _label.InputTransparent = true;
-        _icon.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(_label, true);
-        CdsTokens.SetBrush(_focus, Border.StrokeProperty, CdsColorKeys.Focus);
-        Grid.SetColumnSpan(_focus, 2);
-        _root.Add(_focus);
 
         _hit = CreateHitTarget(CdsAccessibilityRole.Link);
         Grid.SetColumnSpan(_hit, 2);
         _root.Add(_hit);
+        _icon = new(static () => new CdsIcon
+        {
+            HorizontalOptions = LayoutOptions.Start,
+            InputTransparent = true,
+            Size = CdsLinkTokens.IconSize,
+            Margin = new Thickness(CdsLinkTokens.IconGap, 0, 0, 0),
+        }, icon =>
+        {
+            CdsParts.InsertAfter(_root, icon, _label);
+            Grid.SetColumn(icon, 1);
+        });
+        _focus = new(static () =>
+        {
+            var focus = new Border { StrokeThickness = 1, BackgroundColor = Colors.Transparent, InputTransparent = true, Margin = new Thickness(-1) };
+            CdsTokens.SetBrush(focus, Border.StrokeProperty, CdsColorKeys.Focus);
+            Grid.SetColumnSpan(focus, 2);
+            return focus;
+        }, focus => CdsParts.InsertBefore(_root, focus, _hit));
 
         HorizontalOptions = LayoutOptions.Start;
         VerticalOptions = LayoutOptions.Start;
@@ -173,10 +180,10 @@ public class CdsLink : CdsControl
     {
         var v = CdsLinkTokens.Resolve(State, IsVisited, IsInline, IsInverse);
         SetColor(_label, Label.TextColorProperty, v.Foreground);
-        SetColor(_icon, CdsIcon.ColorProperty, v.Foreground);
+        if (_icon.View is { } icon) SetColor(icon, CdsIcon.ColorProperty, v.Foreground);
         _label.TextDecorations = v.Underline ? TextDecorations.Underline : TextDecorations.None;
-        SetBrush(_focus, Border.StrokeProperty, IsInverse ? CdsColorKeys.FocusInverse : CdsColorKeys.Focus);
         _focus.IsVisible = Is(CdsInteractionState.FocusVisible);
+        if (_focus.View is { } focus) SetBrush(focus, Border.StrokeProperty, IsInverse ? CdsColorKeys.FocusInverse : CdsColorKeys.Focus);
     }
 
     void UpdateLayout()
@@ -184,10 +191,8 @@ public class CdsLink : CdsControl
         _label.TypeStyle = CdsLinkTokens.TypeStyle(Size);
         _label.Text = Text;
         var showIcon = Icon is not null && !IsInline;
-        _icon.Icon = Icon;
-        _icon.Size = CdsLinkTokens.IconSize;
         _icon.IsVisible = showIcon;
-        _icon.Margin = new Thickness(CdsLinkTokens.IconGap, 0, 0, 0);
+        if (_icon.View is { } icon) icon.Icon = Icon;
         SemanticProperties.SetDescription(_hit, Text);
         RefreshVisuals();
     }

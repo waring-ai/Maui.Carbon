@@ -93,7 +93,7 @@ public class CdsPageHeaderBreadcrumbBar : CdsControl
         propertyChanged: static (b, _, _) => ((CdsPageHeaderBreadcrumbBar)b).Update());
 
     readonly Grid _row = new() { HeightRequest = PageHeaderModel.BreadcrumbBarHeight, ColumnSpacing = 0 };
-    readonly CdsIcon _icon = new() { IsVisible = false, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, CdsSpacing.Spacing03, 0) };
+    readonly CdsPart<CdsIcon> _icon;
     readonly ContentView _crumbHost = new() { VerticalOptions = LayoutOptions.Center };
     readonly ContentView _contentActionsHost = new() { VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, CdsSpacing.Spacing04, 0) };
     readonly ContentView _pageActionsHost = new() { VerticalOptions = LayoutOptions.Center };
@@ -106,7 +106,7 @@ public class CdsPageHeaderBreadcrumbBar : CdsControl
         HorizontalOptions = LayoutOptions.Fill;
         for (var i = 0; i < 5; i++)
             _row.ColumnDefinitions.Add(new ColumnDefinition(i == 2 ? GridLength.Star : GridLength.Auto));
-        _row.Add(_icon, 0);
+        _icon = new(static () => new CdsIcon { VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, CdsSpacing.Spacing03, 0) }, icon => _row.Insert(0, icon));
         _row.Add(_crumbHost, 1);
         _row.Add(_contentActionsHost, 3);
         _row.Add(_pageActionsHost, 4);
@@ -174,8 +174,8 @@ public class CdsPageHeaderBreadcrumbBar : CdsControl
     {
         if (_watcher is null) return;
         var bp = _watcher.Current;
-        _icon.Icon = Icon;
         _icon.IsVisible = Icon is not null;
+        if (_icon.View is { } icon) icon.Icon = Icon;
         _rule.IsVisible = HasBorder;
         var flush = PageActions is null ? ContentActionsFlush : PageActionsFlush;
         _row.Padding = new Thickness(PageHeaderModel.Inset(bp), 0, PageHeaderModel.BarEndInset(bp, flush), 0);
@@ -278,9 +278,7 @@ public class CdsPageHeaderContent : CdsContainer
         nameof(ContextualActions), typeof(View), typeof(CdsPageHeaderContent), null,
         propertyChanged: static (b, o, n) =>
         {
-            var content = (CdsPageHeaderContent)b;
-            content._contextualHost.Content = (View?)n;
-            content.Update();
+            ((CdsPageHeaderContent)b).Update();
         });
 
     /// <summary>Bindable property for <see cref="PageActions"/>.</summary>
@@ -288,18 +286,17 @@ public class CdsPageHeaderContent : CdsContainer
         nameof(PageActions), typeof(View), typeof(CdsPageHeaderContent), null,
         propertyChanged: static (b, o, n) =>
         {
-            var content = (CdsPageHeaderContent)b;
-            content._actionsHost.Content = (View?)n;
-            content.Update();
+            ((CdsPageHeaderContent)b).Update();
         });
 
     readonly VerticalStackLayout _stack = new() { Spacing = 0 };
     readonly Grid _titleRow = new() { ColumnSpacing = CdsSpacing.Spacing05, RowSpacing = CdsSpacing.Spacing05, MinimumHeightRequest = CdsSizing.Medium, Margin = new Thickness(0, 0, 0, CdsSpacing.Spacing05) };
     readonly HorizontalStackLayout _start = new() { Spacing = CdsSpacing.Spacing05 };
-    readonly CdsIcon _icon = new() { Size = 32, IsVisible = false, VerticalOptions = LayoutOptions.Start };
     readonly CdsText _title = new("", CdsTypeStyle.Heading04) { LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 2, MaximumWidthRequest = PageHeaderModel.TextMaxWidth, VerticalOptions = LayoutOptions.Center };
-    readonly ContentView _contextualHost = new() { VerticalOptions = LayoutOptions.Center };
-    readonly ContentView _actionsHost = new() { VerticalOptions = LayoutOptions.Start };
+    // Built when the header first has an icon, contextual actions or page actions.
+    readonly CdsPart<CdsIcon> _icon;
+    readonly CdsPart<ContentView> _contextualHost;
+    readonly CdsPart<ContentView> _actionsHost;
     readonly ContentView _bodyHost = new();
     readonly CdsBreakpointWatcher _watcher;
 
@@ -307,12 +304,11 @@ public class CdsPageHeaderContent : CdsContainer
     public CdsPageHeaderContent()
     {
         HorizontalOptions = LayoutOptions.Fill;
-        _icon.Margin = new Thickness(0, 0, 0, 0);
-        _start.Add(_icon);
+        _icon = new(static () => new CdsIcon { Size = 32, VerticalOptions = LayoutOptions.Start, Margin = new Thickness(0) }, icon => _start.Insert(0, icon));
         _start.Add(_title);
-        _start.Add(_contextualHost);
+        _contextualHost = new(static () => new ContentView { VerticalOptions = LayoutOptions.Center }, host => _start.Add(host));
         _titleRow.Add(_start);
-        _titleRow.Add(_actionsHost);
+        _actionsHost = new(static () => new ContentView { VerticalOptions = LayoutOptions.Start }, host => _titleRow.Add(host));
         _stack.Add(_titleRow);
         _stack.Add(_bodyHost);
         SemanticProperties.SetHeadingLevel(_title, SemanticHeadingLevel.Level4);
@@ -359,9 +355,13 @@ public class CdsPageHeaderContent : CdsContainer
         _title.Text = Title;
         ToolTipProperties.SetText(_title, Title ?? string.Empty);
         _title.MaxLines = PageHeaderModel.TitleMaxLines(ContextualActions is not null);
-        _icon.Icon = Icon;
         _icon.IsVisible = Icon is not null;
+        if (_icon.View is { } icon) icon.Icon = Icon;
         _contextualHost.IsVisible = ContextualActions is not null;
+        if (_contextualHost.View is { } contextual && !ReferenceEquals(contextual.Content, ContextualActions)) contextual.Content = ContextualActions;
+        _actionsHost.IsVisible = PageActions is not null;
+        var actions = _actionsHost.View;
+        if (actions is not null && !ReferenceEquals(actions.Content, PageActions)) actions.Content = PageActions;
 
         var inset = PageHeaderModel.Inset(bp);
         _stack.Padding = new Thickness(inset, CdsSpacing.Spacing06, inset, CdsSpacing.Spacing06);
@@ -374,9 +374,12 @@ public class CdsPageHeaderContent : CdsContainer
             _titleRow.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             Grid.SetRow(_start, 0);
             Grid.SetColumn(_start, 0);
-            Grid.SetRow(_actionsHost, 1);
-            Grid.SetColumn(_actionsHost, 0);
-            _actionsHost.HorizontalOptions = LayoutOptions.Start;
+            if (actions is not null)
+            {
+                Grid.SetRow(actions, 1);
+                Grid.SetColumn(actions, 0);
+                actions.HorizontalOptions = LayoutOptions.Start;
+            }
         }
         else
         {
@@ -384,11 +387,13 @@ public class CdsPageHeaderContent : CdsContainer
             _titleRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             Grid.SetRow(_start, 0);
             Grid.SetColumn(_start, 0);
-            Grid.SetRow(_actionsHost, 0);
-            Grid.SetColumn(_actionsHost, 1);
-            _actionsHost.HorizontalOptions = LayoutOptions.End;
+            if (actions is not null)
+            {
+                Grid.SetRow(actions, 0);
+                Grid.SetColumn(actions, 1);
+                actions.HorizontalOptions = LayoutOptions.End;
+            }
         }
-        _actionsHost.IsVisible = PageActions is not null;
     }
 }
 

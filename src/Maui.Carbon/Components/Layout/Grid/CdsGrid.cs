@@ -99,10 +99,14 @@ public class CdsGrid : Layout
             else if (b is ContentView { Content: CdsGrid inner }) ((IView)inner).InvalidateMeasure();
         });
 
+    CdsGridLayoutManager? _manager;
+
     /// <summary>Creates a wide grid that follows the page breakpoint.</summary>
     public CdsGrid()
     {
         SetDynamicResource(ContextBreakpointProperty, CdsContextKeys.Breakpoint);
+        // Raised for the grid's own invalidations and for its children's.
+        MeasureInvalidated += (_, _) => _manager?.ForgetMeasure();
     }
 
     /// <summary>The gutter mode. Default <see cref="CdsGridMode.Wide"/>.</summary>
@@ -207,7 +211,14 @@ public class CdsGrid : Layout
         GetOffset(view), GetOffsetSm(view), GetOffsetMd(view), GetOffsetLg(view), GetOffsetXlg(view), GetOffsetMax(view));
 
     /// <inheritdoc/>
-    protected override ILayoutManager CreateLayoutManager() => new CdsGridLayoutManager(this);
+    protected override ILayoutManager CreateLayoutManager() => _manager = new CdsGridLayoutManager(this);
+
+    /// <inheritdoc/>
+    protected override void InvalidateMeasureOverride()
+    {
+        base.InvalidateMeasureOverride();
+        _manager?.ForgetMeasure();
+    }
 
     /// <inheritdoc/>
     protected override void OnChildRemoved(Element child, int oldLogicalIndex)
@@ -234,6 +245,15 @@ public class CdsGrid : Layout
 sealed class CdsGridLayoutManager(CdsGrid grid) : LayoutManager(grid)
 {
     sealed record Plan(GridMetrics Metrics, IReadOnlyList<GridCell> Cells, IReadOnlyList<IView> Views, IReadOnlyList<bool> HiddenByConsumer);
+
+    // The plan of the last measure and the width it was made for. An arrange at that width with the same children reuses it
+    // and the children's desired sizes, as MAUI's layouts do: re-measuring every child on each arrange measured a page of
+    // tiles once per frame while a cascade animated them in. Any change that can move a child (its content, span or
+    // visibility, the breakpoint) invalidates the grid's measure, which drops the plan (see CdsGrid).
+    Plan? _measured;
+    double _measuredWidth = double.NaN;
+
+    public void ForgetMeasure() => _measured = null;
 
     Plan MakePlan(double width)
     {
@@ -324,16 +344,47 @@ sealed class CdsGridLayoutManager(CdsGrid grid) : LayoutManager(grid)
         var width = Math.Max(0, available - padding.HorizontalThickness);
         var plan = MakePlan(width);
         var rows = RowHeights(plan, MeasureChildren(plan));
+        _measured = plan;
+        _measuredWidth = width;
         var height = rows.Sum() + Math.Max(0, rows.Length - 1) * plan.Metrics.RowGap + padding.VerticalThickness;
         return new Size(available, height);
+    }
+
+    // The last measure's plan when it still describes the grid at this width, else null.
+    Plan? MeasuredPlan(double width)
+    {
+        if (_measured is not { } plan || width != _measuredWidth || plan.Views.Count != grid.Count) return null;
+        for (var i = 0; i < plan.Views.Count; i++)
+        {
+            var child = grid[i];
+            if (!ReferenceEquals(plan.Views[i], child)) return null;
+            var hidden = child.Visibility == Visibility.Collapsed
+                         && !(child is BindableObject flagged && (bool)flagged.GetValue(CdsGrid.HiddenBySpanProperty));
+            if (hidden != plan.HiddenByConsumer[i]) return null;
+        }
+        return plan;
+    }
+
+    static double[] DesiredHeights(Plan plan)
+    {
+        var heights = new double[plan.Views.Count];
+        foreach (var cell in plan.Cells.Where(c => !c.Hidden)) heights[cell.Index] = plan.Views[cell.Index].DesiredSize.Height;
+        return heights;
     }
 
     public override Size ArrangeChildren(Rect bounds)
     {
         var padding = grid.Padding;
         var width = Math.Max(0, bounds.Width - padding.HorizontalThickness);
-        var plan = MakePlan(width);
-        var rows = RowHeights(plan, MeasureChildren(plan));
+        var plan = MeasuredPlan(width);
+        double[] heights;
+        if (plan is null)
+        {
+            plan = MakePlan(width);
+            heights = MeasureChildren(plan);
+        }
+        else heights = DesiredHeights(plan);
+        var rows = RowHeights(plan, heights);
         var rowTop = new double[rows.Length];
         var y = bounds.Y + padding.Top;
         for (var r = 0; r < rows.Length; r++)

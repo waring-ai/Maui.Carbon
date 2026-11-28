@@ -2,7 +2,9 @@ namespace Maui.Carbon;
 
 /// <summary>
 /// Shows a scene's text as real <see cref="CdsText"/> labels over the canvas, positioned absolutely at their anchor
-/// points. Labels are pooled: a rebuild reuses them. The layer never takes input.
+/// points. Labels are pooled: a rebuild reuses them. The layer never takes input. A new label is styled before it joins the
+/// layer, so its handler maps each property once when it is created rather than once per property set: styling them in
+/// place made each new label cost about a third more (a tree chart shows over a hundred).
 /// </summary>
 internal sealed class CdsChartLabelLayer : AbsoluteLayout
 {
@@ -27,8 +29,15 @@ internal sealed class CdsChartLabelLayer : AbsoluteLayout
         {
             for (var i = 0; i < texts.Count; i++)
             {
-                var label = i < _pool.Count ? _pool[i] : Create();
+                if (i < _pool.Count)
+                {
+                    Apply(_pool[i], texts[i], colors, legendGroup);
+                    continue;
+                }
+                var label = Create();
                 Apply(label, texts[i], colors, legendGroup);
+                _pool.Add(label);
+                Children.Add(label);
             }
             for (var i = texts.Count; i < _used; i++) _pool[i].IsVisible = false;
             _used = texts.Count;
@@ -39,7 +48,7 @@ internal sealed class CdsChartLabelLayer : AbsoluteLayout
         }
     }
 
-    CdsText Create()
+    static CdsText Create()
     {
         var label = new CdsText
         {
@@ -51,8 +60,6 @@ internal sealed class CdsChartLabelLayer : AbsoluteLayout
             CharacterSpacing = 0,
         };
         AutomationProperties.SetIsInAccessibleTree(label, false);
-        _pool.Add(label);
-        Children.Add(label);
         return label;
     }
 

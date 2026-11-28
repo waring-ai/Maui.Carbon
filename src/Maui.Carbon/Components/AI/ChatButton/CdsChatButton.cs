@@ -52,11 +52,10 @@ public class CdsChatButton : CdsControl
     readonly Border _box = new() { StrokeThickness = 1, Padding = 0 };
     readonly Grid _layout = new() { ColumnSpacing = 0 };
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.WordWrap };
-    readonly CdsIcon _icon = new() { IsVisible = false };
+    // Built when first shown: most chat buttons have no icon, and the ring shows only on keyboard focus.
+    readonly CdsPart<CdsIcon> _icon;
     readonly CdsHitTarget _hit;
-    CdsFocusRing _ring;
-    CdsFocusRingStyle _ringStyle = CdsFocusRingStyle.Button;
-    double _ringRadius;
+    readonly CdsFocusRingSlot _ring;
 
     /// <summary>Creates a large primary chat button.</summary>
     public CdsChatButton()
@@ -64,17 +63,15 @@ public class CdsChatButton : CdsControl
         _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _layout.Add(_label, 0);
-        _layout.Add(_icon, 1);
+        _icon = new(static () => new CdsIcon(), icon => _layout.Add(icon, 1));
         _box.Content = _layout;
         _box.InputTransparent = true;
         AutomationProperties.SetExcludedWithChildren(_box, true);
 
         _hit = CreateHitTarget();
-        _ring = new CdsFocusRing(_ringStyle, 24);
-        _ringRadius = 24;
         _root.Add(_box);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root, CdsFocusRingStyle.Button, 24);
         _root.MaximumWidthRequest = MaxWidth;
         HorizontalOptions = LayoutOptions.Start;
         SetChrome(_root);
@@ -162,7 +159,7 @@ public class CdsChatButton : CdsControl
         SetBrush(_box, BackgroundProperty, v.Background);
         SetBrush(_box, Border.StrokeProperty, v.Border);
         SetColor(_label, Microsoft.Maui.Controls.Label.TextColorProperty, v.Foreground);
-        SetColor(_icon, CdsIcon.ColorProperty, v.Icon);
+        if (_icon.View is { } icon) SetColor(icon, CdsIcon.ColorProperty, v.Icon);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
     }
 
@@ -179,9 +176,13 @@ public class CdsChatButton : CdsControl
         _box.StrokeShape = new RoundRectangle { CornerRadius = radius };
         _label.TypeStyle = CdsTypeStyle.BodyCompact01;
         _label.Text = Text;
-        _icon.Icon = Icon;
-        _icon.Size = iconSize;
         _icon.IsVisible = hasIcon;
+        var icon = _icon.View;
+        if (icon is not null)
+        {
+            icon.Icon = Icon;
+            icon.Size = iconSize;
+        }
 
         var padTop = Math.Min((height - lineHeight) / 2 - 1, 14);
         var iconTop = Math.Min((height - iconSize) / 2 - 1, 14) + 1;
@@ -190,30 +191,28 @@ public class CdsChatButton : CdsControl
         if (ghost)
         {
             _label.Margin = new Thickness(15, padTop, hasIcon ? 0 : CdsChatButtonTokens.LabelEndPadding(false, true), padTop);
-            Grid.SetColumn(_icon, 1);
-            Grid.SetColumnSpan(_icon, 1);
-            _icon.HorizontalOptions = LayoutOptions.Start;
-            _icon.Margin = new Thickness(8, iconTop - 1, 15, 0);
+            if (icon is not null)
+            {
+                Grid.SetColumn(icon, 1);
+                Grid.SetColumnSpan(icon, 1);
+                icon.HorizontalOptions = LayoutOptions.Start;
+                icon.Margin = new Thickness(8, iconTop - 1, 15, 0);
+            }
         }
         else
         {
             _label.Margin = new Thickness(15, padTop, CdsChatButtonTokens.LabelEndPadding(hasIcon, false), padTop);
-            Grid.SetColumn(_icon, 0);
-            Grid.SetColumnSpan(_icon, 2);
-            _icon.HorizontalOptions = LayoutOptions.End;
-            _icon.Margin = new Thickness(0, iconTop - 1, 15, 0);
+            if (icon is not null)
+            {
+                Grid.SetColumn(icon, 0);
+                Grid.SetColumnSpan(icon, 2);
+                icon.HorizontalOptions = LayoutOptions.End;
+                icon.Margin = new Thickness(0, iconTop - 1, 15, 0);
+            }
         }
-        _icon.VerticalOptions = LayoutOptions.Start;
+        if (icon is not null) icon.VerticalOptions = LayoutOptions.Start;
 
-        var ringStyle = CdsChatButtonTokens.FocusRing(kind, IsQuickAction);
-        if ((_ringStyle != ringStyle || Math.Abs(_ringRadius - radius) > 0.1) && _root.Children.IndexOf(_ring) is var index and >= 0)
-        {
-            _root.Children.RemoveAt(index);
-            _ring = new CdsFocusRing(ringStyle, radius);
-            _root.Children.Insert(index, _ring);
-            _ringStyle = ringStyle;
-            _ringRadius = radius;
-        }
+        _ring.SetStyle(CdsChatButtonTokens.FocusRing(kind, IsQuickAction), radius);
 
         SemanticProperties.SetDescription(_hit, Text);
         _hit.Role = IsQuickAction ? CdsAccessibilityRole.ToggleButton : CdsAccessibilityRole.Button;

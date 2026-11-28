@@ -13,16 +13,17 @@ public partial class CdsFileUploaderItem : CdsControl
     readonly Grid _root = new() { RowSpacing = 0, ColumnSpacing = 0 };
     readonly CdsText _name = new() { LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(CdsSpacing.Spacing05, 0, CdsSpacing.Spacing03, 0) };
     readonly HorizontalStackLayout _state = new() { Spacing = 0, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, CdsSpacing.Spacing04, 0) };
-    readonly CdsIcon _errorIcon = new(CdsIconName.WarningFilled, 16) { IsVisible = false, Margin = new Thickness(0, 0, CdsSpacing.Spacing02, 0) };
-    readonly CdsFileSpinner _spinner = new() { IsVisible = false, Margin = new Thickness(0, 0, CdsSpacing.Spacing02, 0) };
+    // The error icon, spinner, check, message and outline are built when first shown; the remove button is not, as rows
+    // are editable by default.
+    readonly CdsPart<CdsIcon> _errorIcon;
+    readonly CdsPart<CdsFileSpinner> _spinner;
     readonly CdsFieldIconButton _remove = new(CdsIconName.Close, CdsFieldButtonKind.Plain, 24, 24) { IsVisible = false };
-    // Status is never color alone: the check is an image named "Complete", like the spinner's "Uploading".
-    readonly CdsIcon _complete = new(CdsIconName.CheckmarkFilled, 16) { IsVisible = false, Description = "Complete" };
-    readonly VerticalStackLayout _message = new() { Spacing = 0, IsVisible = false };
+    readonly CdsPart<CdsIcon> _complete;
+    readonly CdsPart<VerticalStackLayout> _message;
     readonly BoxView _divider = new() { HeightRequest = 1, InputTransparent = true };
     readonly CdsText _title = new() { TypeStyle = CdsTypeStyle.Label01, Margin = new Thickness(CdsSpacing.Spacing05, 0) };
     readonly CdsText _supplement = new() { TypeStyle = CdsTypeStyle.Label01, Margin = new Thickness(CdsSpacing.Spacing05, 0) };
-    readonly CdsFocusRing _outline = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _outline;
     string? _errorText;
     bool _alertPending;
     bool _batching;
@@ -35,23 +36,30 @@ public partial class CdsFileUploaderItem : CdsControl
         _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         _root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-        _outline.SetColorKey(CdsColorKeys.SupportError);
-        AutomationProperties.SetIsInAccessibleTree(_outline, false);
 
-        _state.Add(_errorIcon);
-        _state.Add(_spinner);
+        // Status order: error icon, spinner, remove button, check.
         _state.Add(_remove);
-        _state.Add(_complete);
-        _message.Add(_divider);
-        _message.Add(_title);
-        _message.Add(_supplement);
+        _errorIcon = new(static () => new CdsIcon(CdsIconName.WarningFilled, 16) { Margin = new Thickness(0, 0, CdsSpacing.Spacing02, 0) },
+            icon => _state.Insert(0, icon));
+        _spinner = new(static () => new CdsFileSpinner { Margin = new Thickness(0, 0, CdsSpacing.Spacing02, 0) },
+            spinner => CdsParts.InsertBefore(_state, spinner, _remove));
+        // Status is never color alone: the check is an image named "Complete", like the spinner's "Uploading".
+        _complete = new(static () => new CdsIcon(CdsIconName.CheckmarkFilled, 16) { Description = "Complete" }, check => _state.Add(check));
         _root.Add(_name, 0, 0);
         _root.Add(_state, 1, 0);
-        _root.Add(_message, 0, 1);
-        Grid.SetColumnSpan(_message, 2);
-        _root.Add(_outline, 0, 0);
-        Grid.SetColumnSpan(_outline, 2);
-        Grid.SetRowSpan(_outline, 2);
+        _outline = new CdsFocusRingSlot(_root, place: ring =>
+        {
+            Grid.SetColumnSpan(ring, 2);
+            Grid.SetRowSpan(ring, 2);
+        });
+        _outline.SetColorKey(CdsColorKeys.SupportError);
+        _message = new(() => new VerticalStackLayout { Spacing = 0, Children = { _divider, _title, _supplement } }, message =>
+        {
+            Grid.SetRow(message, 1);
+            Grid.SetColumnSpan(message, 2);
+            // Under the outline.
+            CdsParts.InsertBefore(_root, message, _outline.Ring);
+        });
 
         _remove.Clicked += (_, _) =>
         {
@@ -76,9 +84,12 @@ public partial class CdsFileUploaderItem : CdsControl
         SetColor(_divider, BoxView.ColorProperty, CdsColorKeys.BorderSubtle01);
         SetColor(_title, Microsoft.Maui.Controls.Label.TextColorProperty, CdsColorKeys.TextError);
         SetColor(_supplement, Microsoft.Maui.Controls.Label.TextColorProperty, CdsColorKeys.TextPrimary);
-        SetColor(_errorIcon, CdsIcon.ColorProperty, CdsColorKeys.SupportError);
-        SetColor(_complete, CdsIcon.ColorProperty, CdsColorKeys.Interactive);
-        SetColor(_complete, CdsIcon.InnerColorProperty, CdsColorKeys.IconInverse);
+        if (_errorIcon.View is { } errorIcon) SetColor(errorIcon, CdsIcon.ColorProperty, CdsColorKeys.SupportError);
+        if (_complete.View is { } complete)
+        {
+            SetColor(complete, CdsIcon.ColorProperty, CdsColorKeys.Interactive);
+            SetColor(complete, CdsIcon.InnerColorProperty, CdsColorKeys.IconInverse);
+        }
         _outline.IsActive = IsInvalid && !disabled;
         _remove.IsEnabled = IsEnabled;
     }
@@ -114,7 +125,7 @@ public partial class CdsFileUploaderItem : CdsControl
         _root.RowSpacing = invalid ? padding : 0;
 
         _spinner.IsVisible = Status == CdsFileStatus.Uploading;
-        if (_spinner.IsVisible) _spinner.Start();
+        if (_spinner.View is { IsVisible: true } spinner) spinner.Start();
         _remove.IsVisible = Status == CdsFileStatus.Edit;
         _complete.IsVisible = Status == CdsFileStatus.Complete;
         _errorIcon.IsVisible = IsInvalid;

@@ -29,6 +29,7 @@ internal sealed class CdsChartLegend : ContentView
     readonly FlexLayout _flex = new() { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, Direction = Microsoft.Maui.Layouts.FlexDirection.Row, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };
     readonly VerticalStackLayout _stack = new() { Spacing = 0 };
     readonly List<CdsChartLegendItem> _items = [];
+    readonly List<CdsChartLegendExtraView> _extras = [];
     bool _vertical;
 
     public CdsChartLegend(CdsChart chart)
@@ -58,19 +59,36 @@ internal sealed class CdsChartLegend : ContentView
         Content = target;
     }
 
-    /// <summary>Rebuilds the items for the groups (reusing views by position) and their active state and colors.</summary>
+    /// <summary>
+    /// Updates the items for the groups (reusing views by position) and their active state and colors. The legend's
+    /// children change only when the list of items does: every rebuild of the chart updates the legend, and re-adding
+    /// unchanged items laid the whole legend out again each time.
+    /// </summary>
     public void Update(IReadOnlyList<string> groups, Func<string, bool> isActive, bool hasDeactivated, bool clickable, ChartColors colors, IReadOnlyList<ChartLegendExtra> extras)
     {
-        var host = _vertical ? (Layout)_stack : _flex;
-        host.Clear();
         for (var i = 0; i < groups.Count; i++)
         {
             var item = i < _items.Count ? _items[i] : Add();
             item.Set(groups[i], isActive(groups[i]), hasDeactivated, clickable, colors);
-            host.Add(item);
         }
         if (_items.Count > groups.Count) _items.RemoveRange(groups.Count, _items.Count - groups.Count);
-        foreach (var extra in extras) host.Add(new CdsChartLegendExtraView(extra, colors));
+        for (var i = 0; i < extras.Count; i++)
+        {
+            if (i < _extras.Count && _extras[i].Extra == extras[i]) _extras[i].SetColors(colors);
+            else if (i < _extras.Count) _extras[i] = new CdsChartLegendExtraView(extras[i], colors);
+            else _extras.Add(new CdsChartLegendExtraView(extras[i], colors));
+        }
+        if (_extras.Count > extras.Count) _extras.RemoveRange(extras.Count, _extras.Count - extras.Count);
+
+        var host = _vertical ? (Layout)_stack : _flex;
+        var count = _items.Count + _extras.Count;
+        var same = host.Count == count;
+        for (var i = 0; same && i < count; i++)
+            same = ReferenceEquals(host[i], i < _items.Count ? _items[i] : _extras[i - _items.Count]);
+        if (same) return;
+        host.Clear();
+        foreach (var item in _items) host.Add(item);
+        foreach (var extra in _extras) host.Add(extra);
     }
 
     CdsChartLegendItem Add()
@@ -86,8 +104,10 @@ internal sealed class CdsChartLegendItem : CdsControl
 {
     readonly WeakReference<CdsChart> _chart;
     readonly Border _box = new() { WidthRequest = 13, HeightRequest = 13, StrokeThickness = 1, Padding = 0, InputTransparent = true, VerticalOptions = LayoutOptions.Center };
-    readonly Border _ring = new() { WidthRequest = 17, HeightRequest = 17, StrokeThickness = 2, Padding = 0, InputTransparent = true, IsVisible = false, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Start, Margin = new Thickness(-2, 0, 0, 0) };
-    readonly CdsIcon _check = new(CdsIconName.Checkmark, 11) { IsVisible = false };
+    // Built when first shown: the hover ring needs a pointer or keyboard focus, and the check mark shows only while
+    // some series is deactivated.
+    readonly CdsPart<Border> _ring;
+    readonly CdsPart<CdsIcon> _check;
     readonly CdsText _label = new() { FontFamily = CdsFonts.SansCondensed, FontSize = 12, CharacterSpacing = 0, FontAutoScalingEnabled = false, Tone = CdsTextTone.Secondary, LineBreakMode = LineBreakMode.NoWrap, MaxLines = 1, VerticalTextAlignment = TextAlignment.Center, InputTransparent = true };
     readonly CdsHitTarget _hit;
     string _group = "";
@@ -102,16 +122,27 @@ internal sealed class CdsChartLegendItem : CdsControl
         HorizontalOptions = LayoutOptions.Start;
         var rr = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 2 };
         _box.StrokeShape = rr;
-        _ring.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 3 };
-        _box.Content = _check;
+        _check = new(static () => new CdsIcon(CdsIconName.Checkmark, 11), check => _box.Content = check);
         var row = new Grid
         {
             ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto) },
             ColumnSpacing = CdsSpacing.Spacing02,
             InputTransparent = true,
         };
-        row.Add(_ring, 0);
         row.Add(_box, 0);
+        // Under the box, as the first child of the row.
+        _ring = new(static () => new Border
+        {
+            WidthRequest = 17,
+            HeightRequest = 17,
+            StrokeThickness = 2,
+            Padding = 0,
+            InputTransparent = true,
+            VerticalOptions = LayoutOptions.Center,
+            HorizontalOptions = LayoutOptions.Start,
+            Margin = new Thickness(-2, 0, 0, 0),
+            StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 3 },
+        }, ring => row.Insert(0, ring));
         row.Add(_label, 1);
         AutomationProperties.SetExcludedWithChildren(row, true);
         _hit = CreateHitTarget(CdsAccessibilityRole.Checkbox);
@@ -156,8 +187,8 @@ internal sealed class CdsChartLegendItem : CdsControl
     {
         var focus = _clickable && (Is(CdsInteractionState.Hover) || Is(CdsInteractionState.FocusVisible));
         _ring.IsVisible = focus;
-        SetBrush(_ring, Border.StrokeProperty, CdsColorKeys.Focus);
-        SetColor(_check, CdsIcon.ColorProperty, CdsColorKeys.Background);
+        if (_ring.View is { } ring) SetBrush(ring, Border.StrokeProperty, CdsColorKeys.Focus);
+        if (_check.View is { } check) SetColor(check, CdsIcon.ColorProperty, CdsColorKeys.Background);
         if (_active && _colors is not null)
         {
             SetBrush(_box, Border.StrokeProperty, CdsColorKeys.Background);
@@ -182,7 +213,8 @@ internal sealed class CdsChartLegendItem : CdsControl
 internal sealed class CdsChartLegendExtraView : ContentView, IDrawable
 {
     readonly ChartLegendExtra _extra;
-    readonly ChartColors _colors;
+    readonly GraphicsView _icon;
+    ChartColors _colors;
 
     public CdsChartLegendExtraView(ChartLegendExtra extra, ChartColors colors)
     {
@@ -199,12 +231,22 @@ internal sealed class CdsChartLegendExtraView : ContentView, IDrawable
             ChartLegendExtraKind.Zoom => (12, 12),
             _ => (24, 13),
         };
-        var icon = new GraphicsView { WidthRequest = w, HeightRequest = h, Drawable = new CdsWeakDrawable(this), InputTransparent = true, BackgroundColor = Colors.Transparent, VerticalOptions = LayoutOptions.Center };
+        var icon = _icon = new GraphicsView { WidthRequest = w, HeightRequest = h, Drawable = new CdsWeakDrawable(this), InputTransparent = true, BackgroundColor = Colors.Transparent, VerticalOptions = LayoutOptions.Center };
         var label = new CdsText { Text = extra.Name, FontFamily = CdsFonts.SansCondensed, FontSize = 12, CharacterSpacing = 0, FontAutoScalingEnabled = false, Tone = CdsTextTone.Secondary, VerticalTextAlignment = TextAlignment.Center };
         var row = new HorizontalStackLayout { Spacing = CdsSpacing.Spacing02, InputTransparent = true };
         row.Add(icon);
         row.Add(label);
         Content = row;
+    }
+
+    public ChartLegendExtra Extra => _extra;
+
+    /// <summary>Redraws the icon in new colors (a theme or layer change).</summary>
+    public void SetColors(ChartColors colors)
+    {
+        if (ReferenceEquals(colors, _colors)) return;
+        _colors = colors;
+        _icon.Invalidate();
     }
 
     void IDrawable.Draw(ICanvas canvas, RectF r)

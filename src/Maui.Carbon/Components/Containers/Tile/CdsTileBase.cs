@@ -27,15 +27,31 @@ public abstract partial class CdsTileBase : CdsContainer
     protected readonly ContentView BodyHost = new() { Padding = CdsSpacing.Spacing05 };
 
     /// <summary>The 2px inset focus ring.</summary>
-    protected readonly CdsFocusRing Ring = new(CdsFocusRingStyle.Inset);
+    /// <remarks>
+    /// The ring is added to <see cref="Stack"/> the first time it shows, or when this property is first read: every tile
+    /// has one, most are never focused from the keyboard, and a hidden ring would still cost a native view.
+    /// </remarks>
+    protected CdsFocusRing Ring => RingSlot.Ensure();
+
+    /// <summary>The ring before it is built (read <see cref="Ring"/> only to show or change the built ring).</summary>
+    private protected readonly CdsFocusRingSlot RingSlot;
 
     /// <summary>Creates the tile surface.</summary>
     protected CdsTileBase()
     {
         Stack.Add(BodyHost);
-        Stack.Add(Ring);
+        // Right after the content, under the variants' glyphs and hit target (which they add after the body).
+        RingSlot = new CdsFocusRingSlot(Stack, before: () => RingIndex < Stack.Children.Count ? (View)Stack.Children[RingIndex] : null, place: PlaceRing);
         Surface.Content = Stack;
         SetChrome(Surface);
+    }
+
+    /// <summary>Where the ring goes in <see cref="Stack"/>: just after the content.</summary>
+    private protected virtual int RingIndex => Stack.Children.IndexOf(BodyHost) + 1;
+
+    /// <summary>Sets the ring's cell once it is built (a variant with more rows spans them).</summary>
+    private protected virtual void PlaceRing(CdsFocusRing ring)
+    {
     }
 
     /// <summary>Which variant's tokens apply.</summary>
@@ -77,7 +93,7 @@ public abstract partial class CdsTileBase : CdsContainer
         ApplyContentTone(state.HasFlag(CdsInteractionState.Disabled));
         if (IsAiPresence) ApplyAiSurface(state);
         else ApplyFlatSurface(v);
-        Ring.IsActive = Is(CdsInteractionState.FocusVisible);
+        RingSlot.IsActive = Is(CdsInteractionState.FocusVisible);
         ApplyTileVisuals(v);
     }
 

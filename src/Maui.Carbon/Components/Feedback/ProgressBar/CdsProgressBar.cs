@@ -136,7 +136,6 @@ public class CdsProgressBar : CdsControl
 
     readonly Grid _root = new() { RowSpacing = 0 };
     readonly CdsText _label = new() { TypeStyle = CdsTypeStyle.BodyCompact01, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, VerticalOptions = LayoutOptions.Center };
-    readonly CdsText _helper = new() { TypeStyle = CdsTypeStyle.HelperText01, Tone = CdsTextTone.Secondary, Margin = new Thickness(0, CdsSpacing.Spacing03, 0, 0) };
     readonly Border _track = new() { StrokeThickness = 0, StrokeShape = new Microsoft.Maui.Controls.Shapes.Rectangle(), MinimumWidthRequest = 48, VerticalOptions = LayoutOptions.Center };
     readonly Grid _trackContent = new();
     readonly BoxView _fill = new() { AnchorX = 0, ScaleX = 0.0001 };
@@ -144,7 +143,10 @@ public class CdsProgressBar : CdsControl
     // transforms only. Re-sizing it with WidthRequest each frame never re-arranged it on Mac Catalyst (its bounds stayed
     // 0 wide, so the indeterminate bar showed an empty track).
     readonly BoxView _sweep = new() { AnchorX = 0, ScaleX = 0.25, IsVisible = false };
-    readonly CdsIcon _statusIcon = new() { IsVisible = false, VerticalOptions = LayoutOptions.Center };
+    // Built when first shown: helper text is optional and the status icon shows only once finished or failed. Update lays
+    // out every part that exists, so attaching one does nothing.
+    readonly CdsPart<CdsText> _helper = new(static () => new CdsText { TypeStyle = CdsTypeStyle.HelperText01, Tone = CdsTextTone.Secondary, Margin = new Thickness(0, CdsSpacing.Spacing03, 0, 0) }, static _ => { });
+    readonly CdsPart<CdsIcon> _statusIcon = new(static () => new CdsIcon { VerticalOptions = LayoutOptions.Center }, static _ => { });
     double _shownFraction;
     CdsProgressStatus _announcedStatus = CdsProgressStatus.Active;
 
@@ -234,8 +236,8 @@ public class CdsProgressBar : CdsControl
         SetColor(_track, BackgroundColorProperty, CdsColorKeys.Layer01);
         SetColor(_fill, BoxView.ColorProperty, v.Fill);
         SetColor(_sweep, BoxView.ColorProperty, CdsColorKeys.Interactive);
-        SetColor(_statusIcon, CdsIcon.ColorProperty, v.Icon);
-        SetColor(_helper, Microsoft.Maui.Controls.Label.TextColorProperty, v.HelperText);
+        if (_statusIcon.View is { } statusIcon) SetColor(statusIcon, CdsIcon.ColorProperty, v.Icon);
+        if (_helper.View is { } helper) SetColor(helper, Microsoft.Maui.Controls.Label.TextColorProperty, v.HelperText);
     }
 
     void Update()
@@ -249,13 +251,15 @@ public class CdsProgressBar : CdsControl
 
         _label.Text = Label;
         _label.IsVisible = showLabel;
-        _helper.Text = HelperText;
         _helper.IsVisible = !inline && !string.IsNullOrEmpty(HelperText);
+        var helper = _helper.View;
+        if (helper is not null) helper.Text = HelperText;
         _statusIcon.IsVisible = settled;
-        if (settled)
+        var statusIcon = _statusIcon.View;
+        if (settled && statusIcon is not null)
         {
-            _statusIcon.Icon = status == CdsProgressStatus.Finished ? CdsIconName.CheckmarkFilled : CdsIconName.ErrorFilled;
-            _statusIcon.Description = status == CdsProgressStatus.Finished ? "finished" : "error";
+            statusIcon.Icon = status == CdsProgressStatus.Finished ? CdsIconName.CheckmarkFilled : CdsIconName.ErrorFilled;
+            statusIcon.Description = status == CdsProgressStatus.Finished ? "finished" : "error";
         }
         _track.HeightRequest = trackHeight;
         _sweep.HeightRequest = trackHeight;
@@ -267,8 +271,9 @@ public class CdsProgressBar : CdsControl
         _root.RowDefinitions.Clear();
         _root.ColumnDefinitions.Clear();
         var sidePad = Type == CdsProgressBarType.Indented ? CdsSpacing.Spacing05 : 0;
-        foreach (var view in new View[] { _label, _track, _helper, _statusIcon })
+        foreach (var view in new View?[] { _label, _track, helper, statusIcon })
         {
+            if (view is null) continue;
             Grid.SetColumnSpan(view, 1);
             Grid.SetRowSpan(view, 1);
         }
@@ -278,10 +283,13 @@ public class CdsProgressBar : CdsControl
             _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             _label.Margin = new Thickness(0, 0, showLabel ? CdsSpacing.Spacing05 : 0, 0);
-            _statusIcon.Margin = new Thickness(CdsSpacing.Spacing05, 0, 0, 0);
             _root.Add(_label, 0);
             _root.Add(_track, 1);
-            _root.Add(_statusIcon, 2);
+            if (statusIcon is not null)
+            {
+                statusIcon.Margin = new Thickness(CdsSpacing.Spacing05, 0, 0, 0);
+                _root.Add(statusIcon, 2);
+            }
         }
         else
         {
@@ -291,20 +299,26 @@ public class CdsProgressBar : CdsControl
             _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
             _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             _label.Margin = new Thickness(sidePad, 0, 0, showLabel ? CdsSpacing.Spacing03 : 0);
-            _statusIcon.Margin = new Thickness(CdsSpacing.Spacing05, 0, sidePad, showLabel ? CdsSpacing.Spacing03 : 0);
-            _helper.Margin = new Thickness(sidePad, CdsSpacing.Spacing03, sidePad, 0);
             _root.Add(_label, 0, 0);
-            _root.Add(_statusIcon, 1, 0);
+            if (statusIcon is not null)
+            {
+                statusIcon.Margin = new Thickness(CdsSpacing.Spacing05, 0, sidePad, showLabel ? CdsSpacing.Spacing03 : 0);
+                _root.Add(statusIcon, 1, 0);
+            }
             _root.Add(_track, 0, 1);
             Grid.SetColumnSpan(_track, 2);
-            _root.Add(_helper, 0, 2);
-            Grid.SetColumnSpan(_helper, 2);
-            // Without a visible label the status icon sits on the track row instead.
-            if (!showLabel && settled)
+            if (helper is not null)
             {
-                Grid.SetRow(_statusIcon, 1);
+                helper.Margin = new Thickness(sidePad, CdsSpacing.Spacing03, sidePad, 0);
+                _root.Add(helper, 0, 2);
+                Grid.SetColumnSpan(helper, 2);
+            }
+            // Without a visible label the status icon sits on the track row instead.
+            if (!showLabel && settled && statusIcon is not null)
+            {
+                Grid.SetRow(statusIcon, 1);
                 Grid.SetColumnSpan(_track, 1);
-                _statusIcon.Margin = new Thickness(CdsSpacing.Spacing05, 0, sidePad, 0);
+                statusIcon.Margin = new Thickness(CdsSpacing.Spacing05, 0, sidePad, 0);
             }
         }
 

@@ -11,9 +11,10 @@ internal sealed class CdsListBoxRow : CdsControl
     readonly Grid _root = new();
     readonly BoxView _separator = new() { HeightRequest = 1, VerticalOptions = LayoutOptions.Start, InputTransparent = true };
     readonly CdsText? _text;
-    readonly CdsIcon? _check;
+    // Single select: the check mark is built when the row is first chosen; at most one row of the list is.
+    readonly CdsPart<CdsIcon>? _check;
     readonly CdsCheckGlyph? _box;
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     readonly bool _multi;
     bool _selected;
@@ -59,15 +60,21 @@ internal sealed class CdsListBoxRow : CdsControl
         if (!multi)
         {
             _root.ColumnDefinitions.Add(new ColumnDefinition(16));
-            _check = new CdsIcon(CdsIconName.Checkmark, 16) { IsVisible = isSelected };
-            _root.Add(_check, column);
+            var checkColumn = column;
+            _check = new(static () => new CdsIcon(CdsIconName.Checkmark, 16) { InputTransparent = true }, check =>
+            {
+                _root.Add(check, checkColumn);
+                SetColor(check, CdsIcon.ColorProperty, Entry.IsDisabled ? CdsColorKeys.IconDisabled : CdsColorKeys.IconPrimary);
+            });
         }
 
         _inset = inset;
         _separator.Margin = new Thickness(inset, 0);
         foreach (var child in _root.Children.OfType<View>()) child.InputTransparent = true;
-        _ring.InputTransparent = true;
 
+        // Before IsEnabled below, which applies the visuals.
+        var cell = new Grid();
+        _ring = new CdsFocusRingSlot(cell);
         _hit = CreateHitTarget(CdsAccessibilityRole.Option);
         _hit.IsTabStop = false;
         _hit.IsSelected = isSelected;
@@ -75,11 +82,10 @@ internal sealed class CdsListBoxRow : CdsControl
         SyncCheckedState();
         IsEnabled = !entry.IsDisabled;
 
-        var cell = new Grid();
         cell.Add(_root);
         cell.Add(_separator);
-        cell.Add(_ring);
         cell.Add(_hit);
+        if (_check is not null) _check.IsVisible = isSelected;
         SetChrome(cell);
     }
 
@@ -197,16 +203,16 @@ internal sealed class CdsListBoxRow : CdsControl
         SetColor(_root, BackgroundColorProperty, v.Background);
         if (_text is not null) SetColor(_text, Label.TextColorProperty, v.Text);
         SetColor(_separator, BoxView.ColorProperty, _separatorVisible ? CdsColorKeys.BorderSubtle01 : null);
-        if (_check is not null) SetColor(_check, CdsIcon.ColorProperty, disabled ? CdsColorKeys.IconDisabled : CdsColorKeys.IconPrimary);
+        if (_check?.View is { } check) SetColor(check, CdsIcon.ColorProperty, disabled ? CdsColorKeys.IconDisabled : CdsColorKeys.IconPrimary);
         if (_box is not null)
         {
             var state = disabled ? CdsInteractionState.Disabled : CdsInteractionState.None;
-            bool? check = _mixed ? null : _selected;
-            var c = CdsCheckboxTokens.Resolve(state, check);
+            bool? isChecked = _mixed ? null : _selected;
+            var c = CdsCheckboxTokens.Resolve(state, isChecked);
             SetColor(_box, CdsCheckGlyph.BorderColorProperty, c.Border);
             SetColor(_box, CdsCheckGlyph.FillColorProperty, c.Fill);
             SetColor(_box, CdsCheckGlyph.MarkColorProperty, c.Mark);
-            _box.Mark = check switch { true => CdsCheckMark.Check, null => CdsCheckMark.Dash, _ => CdsCheckMark.None };
+            _box.Mark = isChecked switch { true => CdsCheckMark.Check, null => CdsCheckMark.Dash, _ => CdsCheckMark.None };
         }
         _ring.IsActive = !disabled && _highlighted && _showRing;
     }

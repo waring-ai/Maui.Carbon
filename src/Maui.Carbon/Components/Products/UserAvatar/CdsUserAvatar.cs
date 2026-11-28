@@ -48,15 +48,9 @@ public class CdsUserAvatar : CdsControl
     readonly ContentView _host = new() { HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Start };
     readonly Border _circle = new() { StrokeThickness = 0, Padding = 0, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Start };
     readonly Grid _inner = new();
-    readonly CdsText _initials = new()
-    {
-        HorizontalOptions = LayoutOptions.Center,
-        VerticalOptions = LayoutOptions.Center,
-        HorizontalTextAlignment = TextAlignment.Center,
-        VerticalTextAlignment = TextAlignment.Center,
-        LineBreakMode = LineBreakMode.NoWrap,
-        MaxLines = 1,
-    };
+    // Built when a name is first shown: photo and icon avatars never show initials. The icon stays built, since a new
+    // avatar shows the default icon until its properties are set.
+    readonly CdsPart<CdsText> _initials;
     readonly CdsIcon _icon = new();
     MauiImage? _photo;
     CdsUserAvatarTrigger? _trigger;
@@ -67,7 +61,19 @@ public class CdsUserAvatar : CdsControl
     {
         HorizontalOptions = LayoutOptions.Start;
         VerticalOptions = LayoutOptions.Center;
-        _inner.Add(_initials);
+        _initials = new(static () => new CdsText
+        {
+            HorizontalOptions = LayoutOptions.Center,
+            VerticalOptions = LayoutOptions.Center,
+            HorizontalTextAlignment = TextAlignment.Center,
+            VerticalTextAlignment = TextAlignment.Center,
+            LineBreakMode = LineBreakMode.NoWrap,
+            MaxLines = 1,
+        }, initials =>
+        {
+            CdsParts.InsertBefore(_inner, initials, _icon);
+            SetColor(initials, Label.TextColorProperty, CdsUserAvatarTokens.Foreground);
+        });
         _inner.Add(_icon);
         _circle.Content = _inner;
         _host.Content = _circle;
@@ -151,7 +157,8 @@ public class CdsUserAvatar : CdsControl
     protected override void ApplyVisuals()
     {
         SetColor(_circle, BackgroundColorProperty, CdsUserAvatarTokens.Background(AvatarColor, ContextTheme.IsDark()));
-        SetColor(_initials, Label.TextColorProperty, CdsUserAvatarTokens.Foreground);
+        // Null while the base constructor applies the first visuals.
+        if (_initials?.View is { } initials) SetColor(initials, Label.TextColorProperty, CdsUserAvatarTokens.Foreground);
         SetColor(_icon, CdsIcon.ColorProperty, CdsUserAvatarTokens.IconColor);
     }
 
@@ -166,9 +173,13 @@ public class CdsUserAvatar : CdsControl
         _circle.StrokeShape = new RoundRectangle { CornerRadius = CdsRadius.Circle(diameter) };
 
         var content = CurrentContent;
-        _initials.IsVisible = content == CdsUserAvatarContent.Initials;
-        _initials.Text = content == CdsUserAvatarContent.Initials ? UserAvatarModel.Initials(Name) : null;
-        _initials.TypeStyle = CdsUserAvatarTokens.TypeStyle(Size);
+        // Null while the base constructor applies the first visuals; the constructor updates again once it exists.
+        if (_initials is not null) _initials.IsVisible = content == CdsUserAvatarContent.Initials;
+        if (_initials?.View is { } initials)
+        {
+            initials.Text = content == CdsUserAvatarContent.Initials ? UserAvatarModel.Initials(Name) : null;
+            initials.TypeStyle = CdsUserAvatarTokens.TypeStyle(Size);
+        }
 
         _icon.IsVisible = content is CdsUserAvatarContent.Icon or CdsUserAvatarContent.DefaultIcon;
         _icon.Icon = content == CdsUserAvatarContent.Icon ? Icon : CdsIconName.User;
@@ -232,7 +243,7 @@ internal sealed class CdsUserAvatarTrigger : CdsControl
 {
     readonly Grid _grid = new() { HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Start };
     readonly CdsHitTarget _hit;
-    CdsFocusRing _ring = new(CdsFocusRingStyle.Offset);
+    readonly CdsFocusRingSlot _ring;
     double _diameter = -1;
 
     public CdsUserAvatarTrigger()
@@ -240,8 +251,8 @@ internal sealed class CdsUserAvatarTrigger : CdsControl
         HorizontalOptions = LayoutOptions.Start;
         VerticalOptions = LayoutOptions.Start;
         _hit = CreateHitTarget();
-        _grid.Add(_ring);
         _grid.Add(_hit);
+        _ring = new CdsFocusRingSlot(_grid, CdsFocusRingStyle.Offset);
         SetChrome(_grid);
     }
 
@@ -269,10 +280,7 @@ internal sealed class CdsUserAvatarTrigger : CdsControl
     {
         if (diameter == _diameter) return;
         _diameter = diameter;
-        var index = _grid.IndexOf(_ring);
-        _grid.Remove(_ring);
-        _ring = new CdsFocusRing(CdsFocusRingStyle.Offset, CdsRadius.Circle(diameter));
-        _grid.Insert(Math.Max(0, index), _ring);
+        _ring.SetStyle(CdsFocusRingStyle.Offset, CdsRadius.Circle(diameter));
         RefreshVisuals();
     }
 

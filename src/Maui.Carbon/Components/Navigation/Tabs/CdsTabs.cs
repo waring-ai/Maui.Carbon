@@ -24,8 +24,9 @@ public partial class CdsTabs : CdsControl
     readonly Grid _row = new() { HorizontalOptions = LayoutOptions.Start };
     readonly ScrollView _scroll;
     readonly ContentView _panel = new() { Padding = new Thickness(CdsSpacing.Spacing05) };
-    readonly CdsTabScrollButton _left;
-    readonly CdsTabScrollButton _right;
+    // Built when the row first overflows: most tab rows fit.
+    readonly CdsPart<CdsTabScrollButton> _left;
+    readonly CdsPart<CdsTabScrollButton> _right;
     readonly CdsRovingFocus _roving = new(CdsRovingOrientation.Horizontal, wraps: true) { RemembersFocus = false };
     readonly Grid _root = new() { RowSpacing = 0, ColumnSpacing = 0 };
     readonly Grid _strip = new();
@@ -46,12 +47,12 @@ public partial class CdsTabs : CdsControl
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
             Content = _row,
         };
-        _left = new CdsTabScrollButton(this, CdsIconName.ChevronLeft, -1) { HorizontalOptions = LayoutOptions.Start, IsVisible = false };
-        _right = new CdsTabScrollButton(this, CdsIconName.ChevronRight, 1) { HorizontalOptions = LayoutOptions.End, IsVisible = false };
+        _left = new(() => new CdsTabScrollButton(this, CdsIconName.ChevronLeft, -1) { HorizontalOptions = LayoutOptions.Start },
+            button => CdsParts.InsertBefore(_strip, button, _right!.View));
+        _right = new(() => new CdsTabScrollButton(this, CdsIconName.ChevronRight, 1) { HorizontalOptions = LayoutOptions.End },
+            button => _strip.Add(button));
 
         _strip.Add(_scroll);
-        _strip.Add(_left);
-        _strip.Add(_right);
 
         HorizontalOptions = LayoutOptions.Fill;
         LayoutRoot();
@@ -298,8 +299,8 @@ public partial class CdsTabs : CdsControl
                 _row.Add(view, i);
             }
             CdsSemantics.SetGroup(vertical ? _list! : _row, Label, CdsSemanticGroupKind.List);
-            _left.Refresh();
-            _right.Refresh();
+            _left.View?.Refresh();
+            _right.View?.Refresh();
         }
         finally
         {
@@ -326,13 +327,20 @@ public partial class CdsTabs : CdsControl
         UpdateScrollButtons();
     }
 
+    /// <summary>Builds the scroll buttons as an overflowing row does (for tests).</summary>
+    internal void EnsureScrollButtons()
+    {
+        _left.Ensure();
+        _right.Ensure();
+    }
+
     void UpdateScrollButtons()
     {
         var overflow = !IsVertical && _row.Width > _scroll.Width + 0.5 && _scroll.Width > 0;
         _left.IsVisible = overflow && _scroll.ScrollX > 0.5;
         _right.IsVisible = overflow && _scroll.ScrollX + _scroll.Width < _row.Width - 0.5;
-        _left.Refresh();
-        _right.Refresh();
+        _left.View?.Refresh();
+        _right.View?.Refresh();
     }
 
     /// <summary>A 32 wide chevron button at the end of a tab row that scrolls the row.</summary>

@@ -334,10 +334,11 @@ internal sealed class AddSelectRow : CdsControl
     readonly CdsAddSelectItem _item;
     readonly Grid _root = new() { HeightRequest = CdsSpacing.Spacing09 };
     readonly BoxView _fill = new() { InputTransparent = true };
-    readonly BoxView _metaEdge = new() { WidthRequest = 2, HorizontalOptions = LayoutOptions.Start, InputTransparent = true };
+    // Built when the row first opens the meta panel: only that row draws the edge.
+    readonly CdsPart<BoxView> _metaEdge;
     readonly CdsIcon _control;
     readonly CdsText _title;
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly bool _multi;
 
     public AddSelectRow(AddSelectBody owner, CdsAddSelectItem item, bool multi, bool first, AddSelectTexts texts, CdsAddSelectModifier? modifier)
@@ -410,10 +411,11 @@ internal sealed class AddSelectRow : CdsControl
         AutomationProperties.SetExcludedWithChildren(_fill, true);
         _root.Add(_fill);
         _root.Add(hit);
-        _root.Add(_ring);
         _root.Add(cells);
         _root.Add(bottom);
-        _root.Add(_metaEdge);
+        _ring = new CdsFocusRingSlot(_root, before: () => cells);
+        _metaEdge = new(static () => new BoxView { WidthRequest = 2, HorizontalOptions = LayoutOptions.Start, InputTransparent = true },
+            edge => CdsParts.InsertAfter(_root, edge, bottom));
         if (first)
         {
             var top = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.Start, InputTransparent = true };
@@ -444,7 +446,8 @@ internal sealed class AddSelectRow : CdsControl
         var hover = Is(CdsInteractionState.Hover);
         var fill = inMeta ? CdsColorKeys.LayerHover01 : hover ? CdsColorKeys.LayerHover01 : selected ? CdsColorKeys.LayerSelected01 : null;
         SetColor(_fill, BoxView.ColorProperty, fill);
-        SetColor(_metaEdge, BoxView.ColorProperty, inMeta ? CdsColorKeys.Interactive : null);
+        if (inMeta) SetColor(_metaEdge.Ensure(), BoxView.ColorProperty, CdsColorKeys.Interactive);
+        else if (_metaEdge.View is { } edge) SetColor(edge, BoxView.ColorProperty, null);
         SetColor(_title, Label.TextColorProperty, hover ? CdsColorKeys.Interactive : CdsColorKeys.TextPrimary);
         SetColor(_control, CdsIcon.ColorProperty, CdsColorKeys.IconPrimary);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);

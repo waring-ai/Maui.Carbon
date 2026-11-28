@@ -64,7 +64,7 @@ public class CdsSideNavMenu : CdsSideNavRow
         propertyChanged: static (b, _, n) => ((CdsSideNavMenu)b).OnExpandedChanged((bool)n));
 
     readonly CdsItemCollection<CdsSideNavMenuItem> _items = [];
-    readonly VerticalStackLayout _children = new() { Spacing = 0, IsVisible = false };
+    readonly CdsSideNavRowStack _children = new() { Spacing = 0, IsVisible = false };
     readonly CdsIcon _chevron = new(CdsIconName.ChevronDown, 16) { VerticalOptions = LayoutOptions.Center, InputTransparent = true };
 
     /// <summary>Creates an empty group.</summary>
@@ -78,6 +78,9 @@ public class CdsSideNavMenu : CdsSideNavRow
 
     /// <inheritdoc/>
     protected override View WrapChrome(View row) => new VerticalStackLayout { Spacing = 0, Children = { row, _children } };
+
+    /// <inheritdoc/>
+    internal override bool HasFixedSize => false;
 
     /// <summary>The group's items.</summary>
     public IList<CdsSideNavMenuItem> Items => _items;
@@ -170,6 +173,23 @@ public class CdsSideNavItems : VerticalStackLayout
         Spacing = 0;
         Padding = new Thickness(0, CdsSpacing.Spacing05, 0, 0);
     }
+
+    /// <inheritdoc/>
+    protected override LayoutConstraint ComputeConstraintForView(View view) => CdsSideNavRowStack.ConstraintFor(view, base.ComputeConstraintForView(view));
+}
+
+/// <summary>A menu's list of items: a stack that gives fixed-size rows a fixed layout constraint (see <see cref="CdsSideNavRow.HasFixedSize"/>).</summary>
+internal sealed class CdsSideNavRowStack : VerticalStackLayout
+{
+    /// <summary>
+    /// <see cref="LayoutConstraint.Fixed"/> for a fixed-size row that fills the list. MAUI stops a measure invalidation at the
+    /// first ancestor with a fixed constraint and lays that view out again by itself, since its size cannot change.
+    /// </summary>
+    internal static LayoutConstraint ConstraintFor(View view, LayoutConstraint fallback) =>
+        view is CdsSideNavRow { HasFixedSize: true } && view.HorizontalOptions.Alignment == LayoutAlignment.Fill ? LayoutConstraint.Fixed : fallback;
+
+    /// <inheritdoc/>
+    protected override LayoutConstraint ComputeConstraintForView(View view) => ConstraintFor(view, base.ComputeConstraintForView(view));
 }
 
 /// <summary>A 1px <c>border-subtle-00</c> rule with 8 above and below and 16 from each side, between groups of side nav rows.</summary>
@@ -205,11 +225,11 @@ public class CdsSideNavHeader : CdsControl
         propertyChanged: static (b, _, n) =>
         {
             var header = (CdsSideNavHeader)b;
-            header._icon.Icon = (CdsIconName?)n;
             header._icon.IsVisible = n is not null;
+            if (header._icon.View is { } icon) icon.Icon = (CdsIconName?)n;
         });
 
-    readonly CdsIcon _icon = new() { IsVisible = false, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, CdsSpacing.Spacing06, 0) };
+    readonly CdsPart<CdsIcon> _icon;
     readonly CdsText _label = new("", CdsTypeStyle.HeadingCompact01) { LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, VerticalOptions = LayoutOptions.Center };
 
     /// <summary>Creates an empty header.</summary>
@@ -219,7 +239,7 @@ public class CdsSideNavHeader : CdsControl
         var rule = new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };
         CdsTokens.SetColor(rule, BoxView.ColorProperty, CdsUIShellTokens.Divider);
         var row = new HorizontalStackLayout { Padding = new Thickness(CdsSpacing.Spacing05, 0), HeightRequest = UIShellModel.HeaderHeight };
-        row.Add(_icon);
+        _icon = new(static () => new CdsIcon { VerticalOptions = LayoutOptions.Center, Margin = new Thickness(0, 0, CdsSpacing.Spacing06, 0) }, icon => row.Insert(0, icon));
         row.Add(_label);
         var root = new Grid();
         root.Add(row);
@@ -257,9 +277,9 @@ public class CdsSideNavFooter : CdsShellItem
         propertyChanged: static (b, _, _) => ((CdsSideNavFooter)b).Update());
 
     readonly Grid _root = new() { HeightRequest = UIShellModel.HeaderHeight };
-    readonly BoxView _fill = new() { InputTransparent = true };
+    readonly CdsPart<BoxView> _fill;
     readonly CdsIcon _icon = new(CdsIconName.ChevronRight, CdsSizing.IconSize02) { HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Center, Margin = new Thickness(CdsSpacing.Spacing05 - 2, 0, 0, 0), InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     bool _expanded;
 
@@ -274,11 +294,12 @@ public class CdsSideNavFooter : CdsShellItem
         CdsTokens.SetColor(bg, BoxView.ColorProperty, CdsUIShellTokens.Surface);
         _hit = CreateHitTarget(CdsAccessibilityRole.Button);
         _root.Add(bg);
-        _root.Add(_fill);
         _root.Add(rule);
         _root.Add(_icon);
-        _root.Add(_ring);
         _root.Add(_hit);
+        // The hover fill and the ring are built when first shown.
+        _fill = new(static () => new BoxView { InputTransparent = true }, fill => CdsParts.InsertAfter(_root, fill, bg));
+        _ring = new CdsFocusRingSlot(_root);
         SetChrome(_root);
         Update();
     }
@@ -312,8 +333,8 @@ public class CdsSideNavFooter : CdsShellItem
     protected override void ApplyVisuals()
     {
         var v = CdsUIShellTokens.SideNavToggle(State);
-        SetColor(_fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         _fill.IsVisible = v.Background is not null;
+        if (_fill.View is { } fill) SetColor(fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         SetColor(_icon, CdsIcon.ColorProperty, v.Icon);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
     }

@@ -60,7 +60,7 @@ public class CdsContainedListItem : CdsContainer
     readonly CdsIcon _icon = new() { VerticalOptions = LayoutOptions.Start, InputTransparent = true };
     readonly BoxView _divider = new() { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };
     readonly ContentView _actionSlot = new() { HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Start };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     CdsSize _size = CdsSize.Lg;
     bool _inset;
@@ -71,6 +71,7 @@ public class CdsContainedListItem : CdsContainer
     {
         HorizontalOptions = LayoutOptions.Fill;
         _hit = CreateHitTarget();
+        _ring = new CdsFocusRingSlot(_root);
         AutomationProperties.SetIsInAccessibleTree(_divider, false);
         Rebuild();
     }
@@ -231,7 +232,8 @@ public class CdsContainedListItem : CdsContainer
         _root.Add(_divider);
         if (clickable)
         {
-            _root.Add(_ring);
+            // A ring built by an earlier focus goes back under the hit target; otherwise the slot adds it on first focus.
+            if (_ring.Ring is { } ring) _root.Add(ring);
             _root.Add(_hit);
             _hit.Role = CdsAccessibilityRole.Button;
             ApplyName();

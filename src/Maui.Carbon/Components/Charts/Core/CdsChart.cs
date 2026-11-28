@@ -26,11 +26,13 @@ public abstract partial class CdsChart : CdsControl
     readonly Grid _plot = new();
     readonly CdsChartCanvas _canvas;
     readonly CdsChartLabelLayer _labels = new();
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset) { InputTransparent = true };
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     readonly AbsoluteLayout _overlay = new() { InputTransparent = true, CascadeInputTransparent = true };
-    readonly CdsChartTooltip _tooltip = new();
-    readonly CdsModal _tableModal = new() { Size = CdsModalSize.Lg, HasScrollingContent = true };
+    // Built, with the overlay it floats in, on the first hover or data cursor move.
+    readonly CdsPart<CdsChartTooltip> _tooltip;
+    // Built on the first "Show as table": most charts never open it.
+    readonly CdsPart<CdsModal> _tableModal;
     readonly CdsCoalescedAction _rebuild;
     CdsWeakSubscription<CdsChart>? _collectionSubscription;
 
@@ -69,8 +71,8 @@ public abstract partial class CdsChart : CdsControl
 
         _plot.Add(_canvas);
         _plot.Add(_labels);
-        _plot.Add(_ring);
         _plot.Add(_hit);
+        _ring = new CdsFocusRingSlot(_plot);
         _plot.SizeChanged += (_, _) => RequestRebuild();
 
         var pointer = new PointerGestureRecognizer();
@@ -89,13 +91,20 @@ public abstract partial class CdsChart : CdsControl
         _root.Add(_header, 0, 0);
         _root.Add(_headerSpacer, 0, 1);
         _root.Add(_frame, 0, 2);
-        _root.Add(_tableModal, 0, 0);
-        _overlay.Add(_tooltip);
-        _root.Add(_overlay, 0, 0);
-        Grid.SetRowSpan(_overlay, 3);
+        _tooltip = new(static () => new CdsChartTooltip(), tooltip =>
+        {
+            _overlay.Add(tooltip);
+            _root.Add(_overlay, 0, 0);
+            Grid.SetRowSpan(_overlay, 3);
+        });
 
-        _tableModal.RequestSubmit += async (_, _) => await ExportAsync(CdsChartExportFormat.Csv);
-        _tableModal.RequestClose += (_, _) => _tableModal.IsOpen = false;
+        _tableModal = new(() =>
+        {
+            var modal = new CdsModal { Size = CdsModalSize.Lg, HasScrollingContent = true };
+            modal.RequestSubmit += async (_, _) => await ExportAsync(CdsChartExportFormat.Csv);
+            modal.RequestClose += (_, _) => modal.IsOpen = false;
+            return modal;
+        }, modal => CdsParts.InsertBefore(_root, modal, _overlay));
 
         SetChrome(_root);
         Loaded += (_, _) =>
@@ -402,7 +411,7 @@ public abstract partial class CdsChart : CdsControl
         if (_active < 0 && !_tooltip.IsVisible) return;
         _active = -1;
         _canvas.SetState(new ChartDrawState(-1, _legendHover, _shimmerPhase));
-        _tooltip.Hide();
+        _tooltip.View?.Hide();
         UpdatePlotSemantics();
     }
 
@@ -411,10 +420,10 @@ public abstract partial class CdsChart : CdsControl
         if (_scene.FindMark(_active) is not { } mark || _colors is null) return;
         if (!IsTooltipEnabled || (mark.Rows.Count == 0 && string.IsNullOrEmpty(mark.Title)))
         {
-            _tooltip.Hide();
+            _tooltip.View?.Hide();
             return;
         }
-        _tooltip.Show(mark, _colors);
+        _tooltip.Ensure().Show(mark, _colors);
         PlaceTooltip(at ?? _pointer ?? mark.AnchorPoint);
     }
 
@@ -423,14 +432,15 @@ public abstract partial class CdsChart : CdsControl
         var origin = OffsetInRoot(_plot);
         var px = origin.X + plotPoint.X;
         var py = origin.Y + plotPoint.Y;
-        var size = ((IView)_tooltip).Measure(270, double.PositiveInfinity);
+        var tooltip = _tooltip.Ensure();
+        var size = ((IView)tooltip).Measure(270, double.PositiveInfinity);
         var w = Math.Min(270, size.Width);
         var h = size.Height;
         const double gap = 10;
         var x = px + gap;
         if (x + w > _root.Width && px - gap - w >= 0) x = px - gap - w;
         var y = Math.Clamp(py - h / 2, 0, Math.Max(0, _root.Height - h));
-        AbsoluteLayout.SetLayoutBounds(_tooltip, new Rect(x, y, w, h));
+        AbsoluteLayout.SetLayoutBounds(tooltip, new Rect(x, y, w, h));
     }
 
     Point OffsetInRoot(VisualElement view)

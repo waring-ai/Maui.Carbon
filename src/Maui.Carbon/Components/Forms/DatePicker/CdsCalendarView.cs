@@ -10,8 +10,10 @@ internal sealed class CdsCalendarDay : CdsControl
 {
     readonly Grid _root = new();
     readonly CdsText _label = new() { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, HorizontalTextAlignment = TextAlignment.Center };
-    readonly BoxView _dot = new() { WidthRequest = 4, HeightRequest = 4, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.End, Margin = new Thickness(0, 0, 0, 7), InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    // The today dot and the cursor outline are built when first shown: one day of the 42 is today, and the outline
+    // follows the keyboard cursor.
+    readonly CdsPart<BoxView> _dot;
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     CalendarDay _day;
     bool _cursor;
@@ -23,9 +25,10 @@ internal sealed class CdsCalendarDay : CdsControl
         _hit = CreateHitTarget();
         _hit.IsTabStop = false;
         _root.Add(_label);
-        _root.Add(_dot);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _dot = new(static () => new BoxView { WidthRequest = 4, HeightRequest = 4, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.End, Margin = new Thickness(0, 0, 0, 7), InputTransparent = true },
+            dot => CdsParts.InsertAfter(_root, dot, _label));
+        _ring = new CdsFocusRingSlot(_root);
         _root.HeightRequest = CdsCalendarTokens.DayHeight;
         SetChrome(_root);
     }
@@ -52,8 +55,8 @@ internal sealed class CdsCalendarDay : CdsControl
             Is(CdsInteractionState.Hover), _cursor);
         SetColor(_root, BackgroundColorProperty, v.Background);
         SetColor(_label, Label.TextColorProperty, v.Text);
-        SetColor(_dot, BoxView.ColorProperty, v.Dot);
         _dot.IsVisible = v.Dot is not null;
+        if (_dot.View is { } dot) SetColor(dot, BoxView.ColorProperty, v.Dot);
         if (v.Ring is { } ring) _ring.SetColorKey(ring);
         _ring.IsActive = v.Ring is not null;
         var style = v.IsSemiBold ? CdsTypeStyle.HeadingCompact01 : CdsTypeStyle.BodyCompact01;

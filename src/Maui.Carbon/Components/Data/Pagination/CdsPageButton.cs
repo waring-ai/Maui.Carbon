@@ -21,28 +21,42 @@ internal sealed class CdsPageButton : CdsControl
 {
     readonly Grid _root = new();
     readonly BoxView _fill = new() { InputTransparent = true };
-    readonly BoxView _divider = new() { WidthRequest = 1, HorizontalOptions = LayoutOptions.Start, InputTransparent = true, IsVisible = false };
-    readonly BoxView _bar = new() { WidthRequest = CdsSpacing.Spacing05, HeightRequest = CdsSpacing.Spacing02, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.End, InputTransparent = true, IsVisible = false };
-    readonly CdsText _label = new() { TypeStyle = CdsTypeStyle.BodyCompact01, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, InputTransparent = true, IsVisible = false };
-    readonly CdsIcon _icon = new() { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, InputTransparent = true, IsVisible = false };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    // A button shows either a label (a page) or an icon (an arrow), and only some draw the divider or the active bar: each
+    // part is built when it is first shown.
+    readonly CdsPart<BoxView> _divider;
+    readonly CdsPart<BoxView> _bar;
+    readonly CdsPart<CdsText> _label;
+    readonly CdsPart<CdsIcon> _icon;
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
+    Thickness _labelMargin;
     string _hoverKey = CdsColorKeys.LayerHover01;
     bool _active;
     bool _navDisabledStyle;
 
     public CdsPageButton()
     {
-        AutomationProperties.SetExcludedWithChildren(_label, true);
-        AutomationProperties.SetExcludedWithChildren(_icon, true);
         _root.Add(_fill);
-        _root.Add(_divider);
-        _root.Add(_bar);
-        _root.Add(_label);
-        _root.Add(_icon);
-        _root.Add(_ring);
         _hit = CreateHitTarget();
         _root.Add(_hit);
+        // [fill][divider][bar][label][icon][focus ring][hit target]
+        _divider = new(static () => new BoxView { WidthRequest = 1, HorizontalOptions = LayoutOptions.Start, InputTransparent = true },
+            divider => CdsParts.InsertAfter(_root, divider, _fill));
+        _bar = new(static () => new BoxView { WidthRequest = CdsSpacing.Spacing05, HeightRequest = CdsSpacing.Spacing02, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.End, InputTransparent = true },
+            bar => CdsParts.InsertBefore(_root, bar, _label?.View, _icon?.View, _ring?.Ring, _hit));
+        _label = new(() =>
+        {
+            var label = new CdsText { TypeStyle = CdsTypeStyle.BodyCompact01, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, InputTransparent = true, Margin = _labelMargin };
+            AutomationProperties.SetExcludedWithChildren(label, true);
+            return label;
+        }, label => CdsParts.InsertBefore(_root, label, _icon?.View, _ring?.Ring, _hit));
+        _icon = new(static () =>
+        {
+            var icon = new CdsIcon { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
+            AutomationProperties.SetExcludedWithChildren(icon, true);
+            return icon;
+        }, icon => CdsParts.InsertBefore(_root, icon, _ring?.Ring, _hit));
+        _ring = new CdsFocusRingSlot(_root);
         SetChrome(_root);
         HorizontalOptions = LayoutOptions.Start;
         VerticalOptions = LayoutOptions.Start;
@@ -77,15 +91,17 @@ internal sealed class CdsPageButton : CdsControl
 
     public void SetIcon(CdsIconName icon)
     {
-        _icon.Icon = icon;
+        _icon.Ensure().Icon = icon;
         _icon.IsVisible = true;
         _label.IsVisible = false;
+        RefreshVisuals();
     }
 
     public void SetText(string text, bool active)
     {
-        _label.Text = text;
-        _label.TypeStyle = active ? CdsTypeStyle.HeadingCompact01 : CdsTypeStyle.BodyCompact01;
+        var label = _label.Ensure();
+        label.Text = text;
+        label.TypeStyle = active ? CdsTypeStyle.HeadingCompact01 : CdsTypeStyle.BodyCompact01;
         _label.IsVisible = true;
         _icon.IsVisible = false;
         _active = active;
@@ -99,13 +115,19 @@ internal sealed class CdsPageButton : CdsControl
         _root.HeightRequest = height;
         _root.WidthRequest = width > 0 ? width : -1;
         _root.MinimumWidthRequest = minWidth;
-        _label.Margin = new Thickness(width > 0 ? 0 : CdsSpacing.Spacing02, 0);
+        _labelMargin = new Thickness(width > 0 ? 0 : CdsSpacing.Spacing02, 0);
+        if (_label.View is { } label) label.Margin = _labelMargin;
     }
 
     public bool HasStartBorder
     {
         get => _divider.IsVisible;
-        set => _divider.IsVisible = value;
+        set
+        {
+            if (value == _divider.IsVisible) return;
+            _divider.IsVisible = value;
+            RefreshVisuals();
+        }
     }
 
     public void SetName(string name, string? tooltip = null)
@@ -123,24 +145,29 @@ internal sealed class CdsPageButton : CdsControl
         var disabled = Is(CdsInteractionState.Disabled);
         var hover = Is(CdsInteractionState.Hover) || Is(CdsInteractionState.Pressed);
         SetColor(_fill, BoxView.ColorProperty, CdsPageButtonTokens.Fill(hover, disabled, _hoverKey));
-        SetColor(_divider, BoxView.ColorProperty, CdsColorKeys.BorderSubtle01);
-        SetColor(_bar, BoxView.ColorProperty, CdsColorKeys.BorderInteractive);
+        var icon = _icon.View;
+        var label = _label.View;
         if (_navDisabledStyle)
         {
-            SetColor(_icon, CdsIcon.ColorProperty, CdsPaginationNavTokens.Text(disabled));
-            SetColor(_label, CdsText.TextColorProperty, CdsPaginationNavTokens.Text(disabled));
+            if (icon is not null) SetColor(icon, CdsIcon.ColorProperty, CdsPaginationNavTokens.Text(disabled));
+            if (label is not null) SetColor(label, CdsText.TextColorProperty, CdsPaginationNavTokens.Text(disabled));
             var opacity = disabled ? CdsPaginationNavTokens.DisabledOpacity : 1;
-            _icon.Opacity = opacity;
-            _label.Opacity = opacity;
+            if (icon is not null) icon.Opacity = opacity;
+            if (label is not null) label.Opacity = opacity;
         }
         else
         {
-            SetColor(_icon, CdsIcon.ColorProperty, CdsPageButtonTokens.Icon(disabled));
-            SetColor(_label, CdsText.TextColorProperty, CdsPageButtonTokens.Text(disabled));
+            if (icon is not null) SetColor(icon, CdsIcon.ColorProperty, CdsPageButtonTokens.Icon(disabled));
+            if (label is not null) SetColor(label, CdsText.TextColorProperty, CdsPageButtonTokens.Text(disabled));
         }
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
         _bar.IsVisible = _active && !disabled;
-        // Carbon drops the divider while a button has keyboard focus so the ring is not cut.
-        _divider.Opacity = Is(CdsInteractionState.FocusVisible) ? 0 : 1;
+        if (_bar.View is { } bar) SetColor(bar, BoxView.ColorProperty, CdsColorKeys.BorderInteractive);
+        if (_divider.View is { } divider)
+        {
+            SetColor(divider, BoxView.ColorProperty, CdsColorKeys.BorderSubtle01);
+            // Carbon drops the divider while a button has keyboard focus so the ring is not cut.
+            divider.Opacity = Is(CdsInteractionState.FocusVisible) ? 0 : 1;
+        }
     }
 }

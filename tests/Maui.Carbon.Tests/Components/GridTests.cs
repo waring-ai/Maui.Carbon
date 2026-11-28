@@ -234,6 +234,47 @@ public class GridControlTests
         Assert.Equal(12 * 64 - 32, b.Frame.Width);
     }
 
+    sealed class CountingView : ContentView
+    {
+        public int Measures;
+
+        protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+        {
+            Measures++;
+            return new Size(widthConstraint, 20);
+        }
+    }
+
+    [Fact]
+    public void Arranging_at_the_measured_width_does_not_measure_the_children_again()
+    {
+        // An animation (a cascade's entrance) arranges the grid every frame without invalidating it.
+        var grid = new CdsGrid { Breakpoint = CdsBreakpoint.Lg };
+        var a = new CountingView();
+        var b = new CountingView();
+        CdsGrid.SetSpan(a, 4);
+        CdsGrid.SetSpan(b, 12);
+        grid.Add(a);
+        grid.Add(b);
+        var layout = (ICrossPlatformLayout)grid;
+        layout.CrossPlatformMeasure(1056, double.PositiveInfinity);
+        Assert.Equal((1, 1), (a.Measures, b.Measures));
+
+        for (var i = 0; i < 3; i++) layout.CrossPlatformArrange(new Rect(0, 0, 1056, 20));
+        Assert.Equal((1, 1), (a.Measures, b.Measures));
+        Assert.Equal(16 + 4 * 64 + 16, b.Frame.X);
+
+        // A change invalidates the grid: the next arrange measures again.
+        CdsGrid.SetSpan(a, 2);
+        layout.CrossPlatformArrange(new Rect(0, 0, 1056, 20));
+        Assert.Equal((2, 2), (a.Measures, b.Measures));
+        Assert.Equal(16 + 2 * 64 + 16, b.Frame.X);
+
+        // So does another width.
+        layout.CrossPlatformArrange(new Rect(0, 0, 800, 20));
+        Assert.Equal((3, 3), (a.Measures, b.Measures));
+    }
+
     [Fact]
     public void A_child_whose_span_becomes_zero_is_hidden_and_comes_back()
     {

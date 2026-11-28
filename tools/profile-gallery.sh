@@ -5,8 +5,9 @@
 #                      timeline (default) and sampling use dotTrace; memory uses dotMemory
 #                      (not a dotnet tool: the script prints how to install it; or set DOTMEMORY=/path/to/dotmemory);
 #                      none only measures.
-#                      As of dotTrace 2026.1, sampling loads into the Mac Catalyst app but collects nothing
-#                      ("No snapshots have been collected"); timeline works.
+#                      As of dotTrace 2026.1 and dotMemory 2026.3, sampling and memory load into the Mac Catalyst app
+#                      but the profiler drops the connection about a second after start-up, so they collect nothing
+#                      (a plain console app profiles fine); timeline works.
 #   --config Release|Debug   default Release (Debug is much slower and not representative)
 #   --out DIR          default out/profile/<timestamp>
 #   --category NAME    one sidebar section, e.g. Charts (a GalleryCategory name)
@@ -97,6 +98,7 @@ case "$PROFILER" in
     dottrace start --framework=NetCore --profiling-type="$TYPE" --save-to="$OUT/trace/gallery-walk.$EXT" --overwrite \
       --timeout="$TIMEOUT" --no-check-for-updates "$EXE" >"$OUT/app.log" 2>&1 || true ;;
   memory)
+    echo "warning: dotMemory 2026.3 loses the Mac Catalyst app about a second after start-up and takes no snapshot; the walk still runs and reports" >&2
     mkdir -p "$OUT/memory"
     # Not --use-api: in that mode the profiler disconnects from the Mac Catalyst app about a second after start-up and takes
     # no snapshot. The walk appends its requests to requests.svc and waits for dotMemory's replies (--service-output) in app.log.

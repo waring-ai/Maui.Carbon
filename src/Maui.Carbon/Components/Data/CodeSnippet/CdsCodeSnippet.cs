@@ -21,9 +21,14 @@ public partial class CdsCodeSnippet : CdsControl
     readonly CdsSnippetTip _tip = new();
     readonly ScrollView _scroller = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Never };
     readonly CdsText _code = new() { TypeStyle = CdsTypeStyle.Code01 };
-    readonly CdsEdgeFade _fade = new(CdsColorKeys.Layer01, false, 32, 0) { IsVisible = false };
     readonly Border _inlineBox = new() { StrokeThickness = 1, StrokeShape = new RoundRectangle { CornerRadius = 4 }, Padding = 0, InputTransparent = true };
-    readonly CdsFocusRing _codeRing = new(CdsFocusRingStyle.Inset);
+    // Built when first shown, in the current layout: the fade only while the code overflows, the ring on keyboard focus of
+    // the code area, the expand button once the code is taller than the collapsed rows.
+    CdsEdgeFade? _fade;
+    Layout? _fadeHost;
+    Thickness _fadeMargin;
+    CdsFocusRingSlot? _codeRing;
+    Grid? _multiRoot;
     CdsSnippetAction? _copy;
     CdsSnippetAction? _expand;
     CdsHitTarget? _inlineHit;
@@ -99,7 +104,7 @@ public partial class CdsCodeSnippet : CdsControl
         if (_expand is not null) _expand.IsEnabled = !disabled;
         // Disabled removes the code area from the tab order.
         if (_codeHit is not null) _codeHit.IsEnabled = !disabled;
-        _codeRing.IsActive = _codeHit is not null && Is(CdsInteractionState.FocusVisible);
+        if (_codeRing is not null) _codeRing.IsActive = _codeHit is not null && Is(CdsInteractionState.FocusVisible);
         UpdateFade();
     }
 
@@ -130,13 +135,15 @@ public partial class CdsCodeSnippet : CdsControl
         _expand = null;
         _inlineHit = null;
         _codeHit = null;
+        _codeRing = null;
+        _fadeHost = null;
+        _multiRoot = null;
         // Free the shared parts from the previous layout before they are placed in the next one.
         _scroller.Content = null;
         _inlineBox.Content = null;
         Detach(_scroller);
-        Detach(_fade);
+        if (_fade is not null) Detach(_fade);
         Detach(_inlineBox);
-        Detach(_codeRing);
 
         View chrome = Type switch
         {
@@ -189,10 +196,9 @@ public partial class CdsCodeSnippet : CdsControl
         var codeArea = new Grid();
         codeArea.Add(NewCodeHit());
         codeArea.Add(_scroller);
-        codeArea.Add(_fade);
-        _fade.Margin = new Thickness(CdsSpacing.Spacing05, 0, 0, 0);
+        PlaceFade(codeArea, new Thickness(CdsSpacing.Spacing05, 0, 0, 0));
+        _codeRing = NewCodeRing(codeArea);
         _codeRing.Margin = 0;
-        codeArea.Add(_codeRing);
         root.Add(codeArea);
         if (!HideCopyButton)
         {
@@ -222,7 +228,6 @@ public partial class CdsCodeSnippet : CdsControl
         _scroller.VerticalOptions = LayoutOptions.Start;
         _scroller.Margin = 0;
         _scroller.Content = _code;
-        _fade.Margin = new Thickness(0, CdsSpacing.Spacing05, CdsSpacing.Spacing05, CdsSpacing.Spacing05);
 
         var root = new Grid();
         CdsTokens.SetColor(root, BackgroundColorProperty, CdsColorKeys.Layer01);
@@ -230,10 +235,10 @@ public partial class CdsCodeSnippet : CdsControl
         var codeArea = new Grid { Margin = new Thickness(CdsSpacing.Spacing05), VerticalOptions = LayoutOptions.Start };
         codeArea.Add(NewCodeHit());
         codeArea.Add(_scroller);
+        _codeRing = NewCodeRing(codeArea);
         _codeRing.Margin = new Thickness(-2);
-        codeArea.Add(_codeRing);
         root.Add(codeArea);
-        root.Add(_fade);
+        PlaceFade(root, new Thickness(0, CdsSpacing.Spacing05, CdsSpacing.Spacing05, CdsSpacing.Spacing05));
         if (!HideCopyButton)
         {
             _copy = NewCopyButton(CdsSizing.Small);
@@ -242,17 +247,40 @@ public partial class CdsCodeSnippet : CdsControl
             _copy.Margin = new Thickness(0, CdsSpacing.Spacing03, CdsSpacing.Spacing03, 0);
             root.Add(_copy);
         }
-        _expand = new CdsSnippetAction(0, CdsSizing.Small, CdsIconName.ChevronDown, ShowMoreText)
+        _multiRoot = root;
+        return new CdsMaxWidthBox(root, 768);
+    }
+
+    // Show more / Show less, last in the multi-line layout (after the copy button in Tab order).
+    CdsSnippetAction EnsureExpand(Grid root)
+    {
+        if (_expand is { } existing) return existing;
+        var expand = _expand = new CdsSnippetAction(0, CdsSizing.Small, CdsIconName.ChevronDown, ShowMoreText)
         {
             HorizontalOptions = LayoutOptions.End,
             VerticalOptions = LayoutOptions.End,
-            IsVisible = false,
         };
-        _expand.IsExpanded = IsExpanded;
-        _expand.Clicked += (_, _) => IsExpanded = !IsExpanded;
-        _expand.StateChanged += (_, _) => UpdateFade();
-        root.Add(_expand);
-        return new CdsMaxWidthBox(root, 768);
+        expand.IsExpanded = IsExpanded;
+        expand.Clicked += (_, _) => IsExpanded = !IsExpanded;
+        expand.StateChanged += (_, _) => UpdateFade();
+        root.Add(expand);
+        RefreshVisuals();
+        return expand;
+    }
+
+    // The code area's first child is its text box, so a ring anchored on the hit target would go under the scroller: it
+    // goes on top instead.
+    CdsFocusRingSlot NewCodeRing(Grid codeArea) => new(codeArea, onTop: true);
+
+    // The fade goes after the scroller (single line: in the code area, under the ring; multi-line: in the root, under the
+    // buttons). Only a fade that was shown in an earlier layout is placed now; UpdateFade builds it when the code overflows.
+    void PlaceFade(Layout host, Thickness margin)
+    {
+        _fadeHost = host;
+        _fadeMargin = margin;
+        if (_fade is not { } fade) return;
+        fade.Margin = margin;
+        host.Add(fade);
     }
 
     // The read-only text box of the code area (role="textbox", aria-readonly): a tab stop that the arrow keys scroll.
@@ -309,22 +337,30 @@ public partial class CdsCodeSnippet : CdsControl
 
     void UpdateFade()
     {
-        _fade.IsVisible = Type != CdsCodeSnippetType.Inline && !(Type == CdsCodeSnippetType.Multi && IsWrapText) && !HasFocusWithin
+        var show = Type != CdsCodeSnippetType.Inline && !(Type == CdsCodeSnippetType.Multi && IsWrapText) && !HasFocusWithin
             && _scroller.ContentSize.Width > _scroller.Width + 0.5 && _scroller.Width > 0;
+        if (show && _fade is null && _fadeHost is { } host)
+        {
+            _fade = new CdsEdgeFade(CdsColorKeys.Layer01, false, 32, 0) { Margin = _fadeMargin };
+            CdsParts.InsertBefore(host, _fade, _codeRing?.Ring, _copy, _expand);
+        }
+        if (_fade is not null) _fade.IsVisible = show;
     }
 
     void UpdateMulti()
     {
-        if (Type != CdsCodeSnippetType.Multi || _expand is null) return;
+        if (Type != CdsCodeSnippetType.Multi || _multiRoot is not { } root) return;
         var content = _scroller.ContentSize.Height;
         if (content <= 0) content = CdsCodeSnippetModel.LineCount(Code) * CdsCodeSnippetModel.RowHeight + CdsCodeSnippetModel.CodeBottomPadding;
         var showExpand = CdsCodeSnippetModel.ShowsExpandButton(content, MaxCollapsedNumberOfRows);
         var viewport = CdsCodeSnippetModel.ViewportHeight(content, IsExpanded && showExpand, MinCollapsedNumberOfRows, MaxCollapsedNumberOfRows, MinExpandedNumberOfRows, MaxExpandedNumberOfRows);
         if (Math.Abs(_scroller.HeightRequest - viewport) > 0.5) _scroller.HeightRequest = viewport;
-        _expand.IsVisible = showExpand;
-        _expand.Text = CdsCodeSnippetModel.ExpandText(IsExpanded, ShowMoreText, ShowLessText);
-        _expand.IconRotation = CdsCodeSnippetModel.ChevronRotation(IsExpanded);
-        _expand.IsExpanded = IsExpanded;
+        if (!showExpand && _expand is null) return;
+        var expand = EnsureExpand(root);
+        expand.IsVisible = showExpand;
+        expand.Text = CdsCodeSnippetModel.ExpandText(IsExpanded, ShowMoreText, ShowLessText);
+        expand.IconRotation = CdsCodeSnippetModel.ChevronRotation(IsExpanded);
+        expand.IsExpanded = IsExpanded;
     }
 
     async Task CopyAsync(VisualElement anchor)

@@ -160,8 +160,9 @@ public class ModalAiTests
     public void The_ai_scrim_colors_the_hosts_scrim_and_the_default_returns_with_a_plain_modal_on_top()
     {
         var (host, page, theme) = Themed();
-        var scrim = Private.Field<BoxView>(host, "_scrim");
         var ai = OpenModal(page, new CdsAILabel());
+        // The host builds its scrim with the first modal.
+        var scrim = Private.Field<BoxView>(host, "_scrim");
         Assert.Single(host.Overlays);
         Assert.True(ai.Surface!.IsAi, "surface");
         Assert.Equal(CdsColorKeys.AiOverlay, host.Overlays[0].Options.ScrimColorKey);
@@ -180,8 +181,8 @@ public class ModalAiTests
     public void The_scrim_follows_the_decorator_while_the_modal_is_open()
     {
         var (host, page, theme) = Themed();
-        var scrim = Private.Field<BoxView>(host, "_scrim");
         var modal = OpenModal(page, null);
+        var scrim = Private.Field<BoxView>(host, "_scrim");
         Assert.Equal(Token("overlay"), scrim.Color);
         modal.Decorator = new CdsAILabel();
         Assert.Equal(Token("ai-overlay"), scrim.Color);
@@ -293,7 +294,6 @@ public class ModalAiTests
     public void A_composed_modal_forwards_its_decorator_to_the_header_part_and_hands_it_back()
     {
         var (host, page, theme) = Themed();
-        var scrim = Private.Field<BoxView>(host, "_scrim");
         var header = new CdsModalHeader { Title = "Generating summary" };
         var modal = new CdsComposedModal { Parts = { header, new CdsModalBody { Body = new CdsText("Working") } } };
         var label = new CdsAILabel();
@@ -301,6 +301,7 @@ public class ModalAiTests
         page.Add(modal);
         modal.IsOpen = true;
         modal.Show();
+        var scrim = Private.Field<BoxView>(host, "_scrim");
 
         Assert.True(modal.IsAiPresence);
         Assert.Same(label, header.Decorator);

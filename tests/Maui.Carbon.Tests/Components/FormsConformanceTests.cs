@@ -60,7 +60,7 @@ public class FormsConformanceTests
         var input = new CdsTextInput { Label = "Secret value", IsWarning = true, WarnText = "Stored in plain text" };
         _ = new CdsTheme { Theme = CdsThemeName.White, Body = input };
         var chrome = Private.Field<CdsFieldChrome>(input, "Chrome");
-        var icon = Private.Field<CdsIcon>(chrome, "_statusIcon");
+        var icon = Private.Field<CdsPart<CdsIcon>>(chrome, "_statusIcon").View!;
         Assert.Equal(CdsIconName.WarningAltFilled, icon.Icon);
         Assert.Equal(Token(CdsThemeName.White, "icon-primary"), icon.EffectiveInnerColor);
     }

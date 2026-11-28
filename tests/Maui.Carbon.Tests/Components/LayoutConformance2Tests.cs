@@ -1,3 +1,4 @@
+using Maui.Carbon.Tests.Foundation;
 using Microsoft.Maui.Controls.Shapes;
 
 namespace Maui.Carbon.Tests.Components;
@@ -12,35 +13,35 @@ public class LayoutConformance2Tests
     [Theory]
     [InlineData(CdsButtonKind.Tertiary, "button-tertiary")]
     [InlineData(CdsButtonKind.DangerTertiary, "button-danger-secondary")]
-    public void Outlined_button_draws_its_outline_with_hairlines_on_the_box_edge(CdsButtonKind kind, string token)
+    public void Outlined_button_draws_its_outline_on_the_box_edge(CdsButtonKind kind, string token)
     {
         var button = new CdsButton("Export logs", kind);
         _ = new CdsTheme { Theme = CdsThemeName.White, Body = button };
-        var outline = Private.Field<CdsButtonOutline>(button, "_outline");
+        var outline = Private.Field<CdsPart<CdsButtonOutline>>(button, "_outline").View;
         var box = Private.Field<Border>(button, "_box");
+        Assert.NotNull(outline);
         Assert.True(outline.IsVisible);
         Assert.Equal(Token(token), outline.Color);
-        Assert.All(outline.Edges, e => Assert.Equal(Token(token), e.Color));
         Assert.True(box.Stroke is null || box.Stroke is SolidColorBrush { Color.Alpha: 0 });
         Assert.Equal(1, box.StrokeThickness);
 
-        // The hairlines are 1 thick and pinned to the four edges of the cell the face fills.
-        Assert.Equal((1d, LayoutOptions.Start), (outline.Edges[0].HeightRequest, outline.Edges[0].VerticalOptions));
-        Assert.Equal((1d, LayoutOptions.End), (outline.Edges[1].HeightRequest, outline.Edges[1].VerticalOptions));
-        Assert.Equal((1d, LayoutOptions.Start), (outline.Edges[2].WidthRequest, outline.Edges[2].HorizontalOptions));
-        Assert.Equal((1d, LayoutOptions.End), (outline.Edges[3].WidthRequest, outline.Edges[3].HorizontalOptions));
+        // One drawn view filling the face's cell; its 1pt stroke is centered half a point inside the edges, so it covers
+        // exactly the outer point of the box.
         Assert.Equal(Thickness.Zero, outline.Margin);
         Assert.Same(Private.Field<Grid>(button, "_root"), outline.Parent);
+        Assert.Equal(new RectF(0.5f, 0.5f, 99, 47), CdsButtonOutline.StrokeRect(new RectF(0, 0, 100, 48)));
     }
 
     [Fact]
-    public void Filled_button_has_no_visible_outline_of_another_color_and_ghost_none()
+    public void Filled_and_ghost_buttons_build_no_outline()
     {
+        // A filled button's border token is its fill's, which draws nothing visible; a ghost has none.
         var primary = new CdsButton("Create cluster");
         var ghost = new CdsButton("View nodes", CdsButtonKind.Ghost);
         _ = new CdsTheme { Theme = CdsThemeName.White, Body = new VerticalStackLayout { primary, ghost } };
-        Assert.Equal(Token("button-primary"), Private.Field<CdsButtonOutline>(primary, "_outline").Color);
-        Assert.False(Private.Field<CdsButtonOutline>(ghost, "_outline").IsVisible);
+        Assert.Null(Private.Field<CdsPart<CdsButtonOutline>>(primary, "_outline").View);
+        Assert.Null(Private.Field<CdsPart<CdsButtonOutline>>(ghost, "_outline").View);
+        Assert.DoesNotContain(ContainerSemanticsAuditTests.Walk(primary), e => e is CdsButtonOutline or CdsFocusRing);
     }
 
     [Fact]

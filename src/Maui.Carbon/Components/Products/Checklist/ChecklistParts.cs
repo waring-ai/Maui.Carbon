@@ -71,7 +71,7 @@ internal sealed class ChecklistLink : CdsControl
 {
     readonly Grid _root = new();
     readonly CdsText _label = new() { TypeStyle = CdsTypeStyle.BodyCompact01, MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation, InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     string? _text;
     string? _name;
@@ -81,8 +81,8 @@ internal sealed class ChecklistLink : CdsControl
         AutomationProperties.SetExcludedWithChildren(_label, true);
         _hit = CreateHitTarget(CdsAccessibilityRole.Button);
         _root.Add(_label);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
         HorizontalOptions = LayoutOptions.Start;
         SetChrome(_root);
     }

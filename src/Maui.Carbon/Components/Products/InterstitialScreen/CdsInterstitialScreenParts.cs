@@ -15,7 +15,7 @@ internal sealed class CdsInterstitialScreenButton : CdsControl
     readonly Grid _face = new() { InputTransparent = true };
     // 15 and 14 inside the 1px border: Carbon's 16/15 padding of a 4rem modal-footer button.
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.TailTruncation, VerticalOptions = LayoutOptions.Start, Margin = new Thickness(15, 14, 15, 0), InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Button);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     CdsIcon? _icon;
     CdsInlineLoading? _loading;
@@ -30,8 +30,8 @@ internal sealed class CdsInterstitialScreenButton : CdsControl
         _face.Add(_label);
         _box.Content = _face;
         _root.Add(_box);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root, CdsFocusRingStyle.Button);
         SetChrome(_root);
         RefreshVisuals();
     }

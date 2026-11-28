@@ -9,12 +9,14 @@ internal sealed class CdsSwitchView : CdsControl
     readonly Grid _root = new();
     readonly Border _background = new() { StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = 4 }, InputTransparent = true };
     readonly Border _indicator = new() { StrokeThickness = 1, StrokeShape = new RoundRectangle { CornerRadius = 4 }, InputTransparent = true };
-    readonly CdsLayer _indicatorLayer;
+    // Built when first shown: the indicator on the selected segment, the icon in icon-only switchers, and the two rings on
+    // keyboard focus.
+    readonly CdsPart<CdsLayer> _indicatorLayer;
     readonly BoxView _divider = new() { WidthRequest = 1, HeightRequest = 16, HorizontalOptions = LayoutOptions.Start, VerticalOptions = LayoutOptions.Center, InputTransparent = true, IsVisible = false };
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-    readonly CdsIcon _icon = new() { IsVisible = false };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset, 4);
-    readonly Border _innerRing = new() { StrokeThickness = 1, Margin = new Thickness(2), BackgroundColor = Colors.Transparent, StrokeShape = new RoundRectangle { CornerRadius = 2 }, InputTransparent = true, IsVisible = false };
+    readonly CdsPart<CdsIcon> _icon;
+    readonly CdsFocusRingSlot _ring;
+    readonly CdsPart<Border> _innerRing;
     readonly CdsHitTarget _hit;
     string? _dividerKey;
 
@@ -23,19 +25,22 @@ internal sealed class CdsSwitchView : CdsControl
         _owner = owner;
         Index = index;
 
-        _indicatorLayer = new CdsLayer { Body = _indicator, InputTransparent = true, IsVisible = false };
         _hit = CreateHitTarget(CdsAccessibilityRole.Tab);
         AutomationProperties.SetExcludedWithChildren(_label, true);
-        CdsTokens.SetBrush(_innerRing, Border.StrokeProperty, CdsColorKeys.FocusInset);
 
         _root.Add(_background);
-        _root.Add(_indicatorLayer);
         _root.Add(_divider);
         _root.Add(_label);
-        _root.Add(_icon);
-        _root.Add(_ring);
-        _root.Add(_innerRing);
         _root.Add(_hit);
+        _indicatorLayer = new(() => new CdsLayer { Body = _indicator, InputTransparent = true }, layer => CdsParts.InsertAfter(_root, layer, _background));
+        _icon = new(static () => new CdsIcon { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center }, icon => CdsParts.InsertAfter(_root, icon, _label));
+        _innerRing = new(static () =>
+        {
+            var inner = new Border { StrokeThickness = 1, Margin = new Thickness(2), BackgroundColor = Colors.Transparent, StrokeShape = new RoundRectangle { CornerRadius = 2 }, InputTransparent = true };
+            CdsTokens.SetBrush(inner, Border.StrokeProperty, CdsColorKeys.FocusInset);
+            return inner;
+        }, inner => CdsParts.InsertBefore(_root, inner, _hit));
+        _ring = new CdsFocusRingSlot(_root, CdsFocusRingStyle.Inset, 4, before: () => _innerRing.View);
         SetChrome(_root);
     }
 
@@ -66,9 +71,7 @@ internal sealed class CdsSwitchView : CdsControl
         _label.Text = segment.Text;
         _label.Margin = new Thickness(CdsContentSwitcherTokens.InlinePadding(size), 0);
         _icon.IsVisible = iconOnly;
-        _icon.Icon = segment.Icon;
-        _icon.HorizontalOptions = LayoutOptions.Center;
-        _icon.VerticalOptions = LayoutOptions.Center;
+        if (_icon.View is { } icon) icon.Icon = segment.Icon;
 
         var name = segment.Text ?? string.Empty;
         SemanticProperties.SetDescription(_hit, name);
@@ -91,10 +94,13 @@ internal sealed class CdsSwitchView : CdsControl
         var v = CdsContentSwitcherTokens.Resolve(_owner.IsLowContrast, State, IsSwitchSelected);
         SetColor(_background, BackgroundColorProperty, v.Background);
         _indicatorLayer.IsVisible = v.Indicator is not null;
-        SetColor(_indicator, BackgroundColorProperty, v.Indicator);
-        SetBrush(_indicator, Border.StrokeProperty, v.IndicatorBorder);
+        if (_indicatorLayer.View is not null)
+        {
+            SetColor(_indicator, BackgroundColorProperty, v.Indicator);
+            SetBrush(_indicator, Border.StrokeProperty, v.IndicatorBorder);
+        }
         SetColor(_label, Label.TextColorProperty, v.Foreground);
-        SetColor(_icon, CdsIcon.ColorProperty, v.Icon);
+        if (_icon.View is { } icon) SetColor(icon, CdsIcon.ColorProperty, v.Icon);
         SetColor(_divider, BoxView.ColorProperty, _dividerKey);
         _divider.IsVisible = _dividerKey is not null;
         var focus = Is(CdsInteractionState.FocusVisible);

@@ -26,7 +26,7 @@ public class FieldDecoratorTests
         var label = new CdsAILabel();
         select.Decorator = label;
         var trailing = ChromeOf(select).Trailing.Children;
-        var status = Private.Field<CdsIcon>(ChromeOf(select), "_statusIcon");
+        var status = Private.Field<CdsPart<CdsIcon>>(ChromeOf(select), "_statusIcon").View!;
         Assert.Equal(trailing.IndexOf(status) + 1, trailing.IndexOf(label));
         // The chevron stays last.
         Assert.Equal(trailing.Count - 1, trailing.IndexOf(Private.Field<Grid>(select, "_chevronHost")));

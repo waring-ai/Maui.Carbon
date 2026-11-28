@@ -24,6 +24,27 @@ public class OverlayHostTests
     static readonly CdsKeyEventArgs Escape = new(CdsKey.Escape, false);
 
     [Fact]
+    public void A_host_builds_its_overlay_layers_on_first_use_and_keeps_their_order()
+    {
+        // Most pages never open an overlay: a new host holds only the page.
+        var (host, page) = NewPage();
+        Assert.Single(host.Children);
+
+        var toast = CdsToast.Show(host, new CdsToastOptions { Title = "Backup complete" });
+        var anchor = new CdsButton("Options");
+        page.Add(anchor);
+        var popup = CdsOverlayService.Open(new ContentView(), new CdsOverlayOptions { Anchor = anchor, LightDismiss = true }, page);
+        var modal = CdsOverlayService.Open(new ContentView(), new CdsOverlayOptions { IsModal = true }, page);
+        int Layer(View container) => host.Children.IndexOf((IView)container.Parent!);
+
+        // Built out of order, the layers still stack page < modal < light-dismiss catcher < popup < toast.
+        Assert.True(Layer(modal.Container) > 0);
+        Assert.True(Layer(popup.Container) > Layer(modal.Container) + 1);
+        Assert.True(Layer(toast.Container) > Layer(popup.Container));
+        host.CloseAll();
+    }
+
+    [Fact]
     public void Toasts_stack_newest_on_top()
     {
         var (host, _) = NewPage();

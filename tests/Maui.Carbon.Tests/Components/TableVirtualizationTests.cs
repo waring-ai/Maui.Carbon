@@ -65,6 +65,19 @@ public class TableVirtualizationTests
     }
 
     [Fact]
+    public void Text_cells_of_a_realized_row_are_padded_labels_without_a_host()
+    {
+        var table = Table(1000, sticky: true);
+        var name = Maui.Carbon.Tests.Foundation.ContainerSemanticsAuditTests.Walk(table.Table).OfType<CdsText>().First(t => t.Text == "cluster-0000");
+        // The slot's first row has the row height, so the label goes straight into the slot with the cell padding.
+        var slot = Assert.IsType<Grid>(name.Parent);
+        Assert.Equal(new GridLength(48), slot.RowDefinitions[0].Height);
+        Assert.Equal(CdsTableTokens.CellPaddingX, name.Padding.Left);
+        Assert.Equal(CdsTableTokens.CellPaddingX, name.Padding.Right);
+        Assert.Equal(0, Grid.GetRow(name));
+    }
+
+    [Fact]
     public void Scrolling_re_binds_the_same_rows_to_the_rows_that_come_into_view()
     {
         var table = Table(1000, sticky: true);

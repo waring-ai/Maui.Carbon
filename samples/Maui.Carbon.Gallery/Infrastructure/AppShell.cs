@@ -2,7 +2,10 @@ using Maui.Carbon.Gallery.Infrastructure;
 
 namespace Maui.Carbon.Gallery;
 
-/// <summary>The gallery shell: one flyout section per category, built from the page registry.</summary>
+/// <summary>
+/// The gallery shell: one flyout section per category, built from the page registry. The sidebar is a
+/// <see cref="GallerySideNav"/> (a group per category) in place of Shell's flat list of items.
+/// </summary>
 public sealed class AppShell : Shell
 {
     public AppShell()
@@ -11,7 +14,7 @@ public sealed class AppShell : Shell
             ? FlyoutBehavior.Locked
             : FlyoutBehavior.Flyout;
         FlyoutWidth = 256;
-        this.SetDynamicResource(FlyoutBackgroundColorProperty, CdsColorKeys.Layer01);
+        this.SetDynamicResource(FlyoutBackgroundColorProperty, CdsUIShellTokens.Surface);
         this.SetDynamicResource(BackgroundColorProperty, CdsColorKeys.Background);
         this.SetDynamicResource(ForegroundColorProperty, CdsColorKeys.TextPrimary);
         this.SetDynamicResource(TitleColorProperty, CdsColorKeys.TextPrimary);
@@ -20,14 +23,14 @@ public sealed class AppShell : Shell
         // already lists every page, so the tab bar would only repeat it (and Shell gives its tabs no icons).
         SetTabBarIsVisible(this, false);
 
-        FlyoutHeader = new GalleryFlyoutHeader();
-        FlyoutHeaderBehavior = FlyoutHeaderBehavior.Fixed;
-        ItemTemplate = new DataTemplate(() =>
+        var nav = new GallerySideNav();
+        FlyoutContent = nav;
+        void Sync()
         {
-            var label = new CdsText { TypeStyle = CdsTypeStyle.BodyCompact01, Tone = CdsTextTone.Secondary, Padding = new Thickness(CdsSpacing.Spacing07, CdsSpacing.Spacing03, CdsSpacing.Spacing05, CdsSpacing.Spacing03) };
-            label.SetBinding(Label.TextProperty, static (BaseShellItem item) => item.Title);
-            return label;
-        });
+            if (CurrentItem?.CurrentItem?.CurrentItem?.Route is { } route) nav.Show(route);
+        }
+        Navigated += (_, _) => Sync();
+        Loaded += (_, _) => Sync();
 
         foreach (var group in GalleryRegistry.Entries.GroupBy(e => e.Info.Category))
         {
@@ -45,7 +48,7 @@ public sealed class AppShell : Shell
         }
     }
 
-    static string Spaced(GalleryCategory c) => c switch
+    internal static string Spaced(GalleryCategory c) => c switch
     {
         GalleryCategory.FluidForms => "Fluid forms",
         GalleryCategory.AI => "AI",

@@ -31,14 +31,16 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
     readonly VerticalStackLayout _titleStack = new() { Spacing = 0 };
     readonly CdsText _title = new() { TypeStyle = CdsTypeStyle.Heading03 };
     readonly CdsText _description = new() { TypeStyle = CdsTypeStyle.BodyCompact01, Tone = CdsTextTone.Secondary, MaximumWidthRequest = 640, HorizontalOptions = LayoutOptions.Start };
-    readonly Grid _toolbar = new();
+    // Built when first shown: the toolbar when the table is searchable or has toolbar content or batch actions, its search
+    // box when the table is searchable, the batch bar when rows are first selected, the empty block when no row shows.
+    readonly CdsPart<Grid> _toolbar;
     readonly Grid _toolbarRow = new() { ColumnSpacing = 0 };
     readonly ContentView _toolbarContentHost = new();
-    readonly CdsSearch _search = new();
+    readonly CdsPart<CdsSearch> _search;
     readonly CdsText _batchText = new() { TypeStyle = CdsTypeStyle.BodyCompact01, Tone = CdsTextTone.OnColor, VerticalOptions = LayoutOptions.Center, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1 };
     readonly HorizontalStackLayout _batchActionsHost = new() { Spacing = 0 };
-    readonly CdsBatchBarRow _batchBar;
-    readonly Grid _empty = new() { IsVisible = false, Padding = new Thickness(CdsSpacing.Spacing05, CdsSpacing.Spacing08) };
+    readonly CdsPart<CdsBatchBarRow> _batchBar;
+    readonly CdsPart<Grid> _empty;
     readonly CdsCheckbox _headerCheck = new() { Label = "Select all rows", HideLabel = true };
     readonly Dictionary<string, RowRef> _refs = [];
     readonly Dictionary<CdsTableRow, RowRef> _rowRefs = [];
@@ -56,7 +58,6 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
     {
         HorizontalOptions = LayoutOptions.Fill;
         VerticalOptions = LayoutOptions.Start;
-        _batchBar = new CdsBatchBarRow(_batchText, _batchActionsHost) { IsVisible = false, ColumnSpacing = 0 };
 
         // Title block.
         CdsTokens.SetColor(_titleBlock, BackgroundColorProperty, CdsTableTokens.Background);
@@ -67,35 +68,35 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
         _titleBlock.Add(_titleStack, 0, 0);
         _description.Margin = new Thickness(0, CdsSpacing.Spacing02, 0, 0);
 
-        // Toolbar: [spacer][search][content], with the batch bar over it.
-        CdsTokens.SetColor(_toolbar, BackgroundColorProperty, CdsTableTokens.Toolbar);
+        // Toolbar: [spacer][search][content], with the batch bar over it; between the title block and the table.
         _toolbarRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         _toolbarRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _toolbarRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        _toolbarRow.Add(_search, 1, 0);
         _toolbarRow.Add(_toolbarContentHost, 2, 0);
         CdsSemantics.SetGroupName(_toolbarRow, "data table toolbar");
-        _toolbar.Add(_toolbarRow);
-        _toolbar.Add(_batchBar);
-        _search.TextChanged += (_, e) => OnToolbarSearchChanged(e.NewTextValue);
-        _search.ExpandedChanged += (_, _) => UpdateToolbarColumns();
+        _toolbar = new(() =>
+        {
+            var toolbar = new Grid { HeightRequest = CdsTableTokens.ToolbarHeight(EffectiveSize) };
+            CdsTokens.SetColor(toolbar, BackgroundColorProperty, CdsTableTokens.Toolbar);
+            toolbar.Add(_toolbarRow);
+            return toolbar;
+        }, toolbar => CdsParts.InsertAfter(_root, toolbar, _titleBlock));
+        _search = new(CreateSearch, search => CdsParts.InsertBefore(_toolbarRow, search, _toolbarContentHost));
 
-        // Batch bar: [count][actions][cancel].
-        CdsTokens.SetColor(_batchBar, BackgroundColorProperty, CdsTableTokens.BatchBar);
-        _batchBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        _batchBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        _batchBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        // Batch bar: [count][actions][cancel], over the toolbar row.
         _batchText.Margin = new Thickness(CdsSpacing.Spacing05, 0);
-        _batchBar.Add(_batchText, 0, 0);
-        _batchBar.Add(_batchActionsHost, 1, 0);
+        _batchBar = new(CreateBatchBar, bar => _toolbar.Ensure().Add(bar));
 
-        // Empty state block.
-        CdsTokens.SetColor(_empty, BackgroundColorProperty, CdsTableTokens.Background);
+        // Empty state block, under the table.
+        _empty = new(static () =>
+        {
+            var empty = new Grid { Padding = new Thickness(CdsSpacing.Spacing05, CdsSpacing.Spacing08) };
+            CdsTokens.SetColor(empty, BackgroundColorProperty, CdsTableTokens.Background);
+            return empty;
+        }, empty => CdsParts.InsertAfter(_root, empty, _table));
 
         _root.Add(_titleBlock);
-        _root.Add(_toolbar);
         _root.Add(_table);
-        _root.Add(_empty);
         SetChrome(_root);
 
         _headerCheck.Clicked += (_, _) => OnSelectAllActivated();
@@ -148,7 +149,8 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
     /// <summary>The underlying table, for tests and advanced styling.</summary>
     internal CdsTable Table => _table;
 
-    internal CdsSearch SearchField => _search;
+    /// <summary>The toolbar search box, once the table has been searchable.</summary>
+    internal CdsSearch? SearchField => _search.View;
 
     // ----- data -----
 
@@ -646,7 +648,8 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
     {
         var icon = new CdsIcon(CdsIconName.ChevronRight, 16) { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
         CdsTokens.SetColor(icon, CdsIcon.ColorProperty, CdsTableTokens.ExpandIcon);
-        var ring = new CdsFocusRing(CdsFocusRingStyle.Inset);
+        var host = new Grid { HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Fill };
+        var ring = new CdsFocusRingSlot(host);
         var hit = new CdsHitTarget { Role = CdsAccessibilityRole.Expander, IsExpanded = false };
         SemanticProperties.SetDescription(hit, "Expand current row");
         hit.Clicked += (_, _) =>
@@ -655,9 +658,7 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
         };
         hit.Focused += (_, _) => ring.IsActive = hit.IsFocusFromKeyboard;
         hit.Unfocused += (_, _) => ring.IsActive = false;
-        var host = new Grid { HorizontalOptions = LayoutOptions.Fill, VerticalOptions = LayoutOptions.Fill };
         host.Add(icon);
-        host.Add(ring);
         host.Add(hit);
         reference.ExpandIcon = icon;
         reference.ExpandHit = hit;
@@ -777,10 +778,16 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
     {
         if (_syncing) return;
         var text = SearchText ?? string.Empty;
-        if (_search.Text != text) _search.Text = text;
-        if (_search.IsExpandable && text.Length > 0) _search.IsExpanded = true;
+        if (_search.View is { } search) ShowSearchText(search);
         _model.SearchText = text;
         RefreshRows();
+    }
+
+    void ShowSearchText(CdsSearch search)
+    {
+        var text = SearchText ?? string.Empty;
+        if (search.Text != text) search.Text = text;
+        if (search.IsExpandable && text.Length > 0) search.IsExpanded = true;
     }
 
     void OnToolbarSearchChanged(string? text)
@@ -937,15 +944,21 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
     {
         var height = CdsTableTokens.ToolbarHeight(EffectiveSize);
         var small = height < CdsSizing.Large;
+        var searchBuilt = _search.View is not null;
         _search.IsVisible = IsSearchable;
-        _search.Size = small ? CdsSize.Sm : CdsSize.Lg;
-        _search.Label = SearchPlaceholder;
-        _search.Placeholder = SearchPlaceholder;
-        _search.IsExpandable = !IsPersistentSearch;
+        if (_search.View is { } search)
+        {
+            search.Size = small ? CdsSize.Sm : CdsSize.Lg;
+            search.Label = SearchPlaceholder;
+            search.Placeholder = SearchPlaceholder;
+            search.IsExpandable = !IsPersistentSearch;
+            // A search box built now shows the search text set before the table was searchable.
+            if (!searchBuilt) ShowSearchText(search);
+        }
         _toolbarContentHost.Content = ToolbarContent;
-        _toolbar.HeightRequest = height;
-        _batchBar.HeightRequest = height;
         _toolbar.IsVisible = IsSearchable || ToolbarContent is not null || BatchAvailable;
+        if (_toolbar.View is { } toolbar) toolbar.HeightRequest = height;
+        if (_batchBar.View is { } bar) bar.HeightRequest = height;
         UpdateToolbarColumns();
         UpdateBatchBar();
     }
@@ -953,15 +966,38 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
     void UpdateToolbarColumns()
     {
         // Collapsed search sits at the end beside the buttons; expanded (or persistent) it takes the free space.
-        var wide = IsSearchable && (IsPersistentSearch || _search.IsExpanded);
+        var wide = IsSearchable && (IsPersistentSearch || _search.View?.IsExpanded == true);
         _toolbarRow.ColumnDefinitions[0].Width = wide ? GridLength.Auto : GridLength.Star;
         _toolbarRow.ColumnDefinitions[1].Width = wide ? GridLength.Star : GridLength.Auto;
     }
 
+    CdsSearch CreateSearch()
+    {
+        var search = new CdsSearch();
+        Grid.SetColumn(search, 1);
+        search.TextChanged += (_, e) => OnToolbarSearchChanged(e.NewTextValue);
+        search.ExpandedChanged += (_, _) => UpdateToolbarColumns();
+        return search;
+    }
+
+    CdsBatchBarRow CreateBatchBar()
+    {
+        var bar = new CdsBatchBarRow(_batchText, _batchActionsHost) { ColumnSpacing = 0, HeightRequest = CdsTableTokens.ToolbarHeight(EffectiveSize) };
+        CdsTokens.SetColor(bar, BackgroundColorProperty, CdsTableTokens.BatchBar);
+        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        bar.Add(_batchText, 0, 0);
+        bar.Add(_batchActionsHost, 1, 0);
+        return bar;
+    }
+
     void RebuildBatchBar()
     {
+        // A bar that was never shown has nothing to rebuild; UpdateBatchBar fills it when it is built.
+        if (_batchBar.View is not { } bar) return;
         _batchActionsHost.Children.Clear();
-        while (_batchBar.Children.Count > 2) _batchBar.Children.RemoveAt(2);
+        while (bar.Children.Count > 2) bar.Children.RemoveAt(2);
         var height = CdsTableTokens.ToolbarHeight(EffectiveSize);
         foreach (var action in _batchActions)
         {
@@ -980,12 +1016,14 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
         cancelHost.Add(cancel);
         cancelHost.Add(divider);
         divider.HorizontalOptions = LayoutOptions.Start;
-        _batchBar.Add(cancelHost, 2, 0);
+        bar.Add(cancelHost, 2, 0);
     }
 
     void UpdateBatchBar()
     {
         var show = BatchAvailable && _model.SelectedCount > 0;
+        if (show) _batchBar.Ensure();
+        if (_batchBar.View is not { } bar) return;
         _batchText.Text = DataTableModel.BatchText(_model.SelectedCount);
         if (_batchActionsHost.Children.Count == 0 && _batchActions.Count > 0) RebuildBatchBar();
         // CanExecute takes the selected rows, so it is asked again whenever the selection changes.
@@ -993,12 +1031,12 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
             if (child is CdsBatchBarButton button) button.RefreshAvailability();
         if (show == _batchShown) return;
         _batchShown = show;
-        _batchBar.IsVisible = show;
+        bar.IsVisible = show;
         _toolbarRow.IsVisible = !show;
         if (show)
         {
-            _batchBar.Opacity = 0;
-            _ = CdsMotion.AnimateAsync(_batchBar, "cds-batch", v => _batchBar.Opacity = v, 0, 1, CdsDuration.Fast02, CdsEasing.StandardProductive);
+            bar.Opacity = 0;
+            _ = CdsMotion.AnimateAsync(bar, "cds-batch", v => bar.Opacity = v, 0, 1, CdsDuration.Fast02, CdsEasing.StandardProductive);
         }
     }
 
@@ -1018,13 +1056,22 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
     void UpdateEmpty()
     {
         var show = _model.VisibleRows.Count == 0 && (EmptyContent is not null || EmptyState is not null);
-        _empty.IsVisible = show;
-        _empty.Children.Clear();
-        if (!show) return;
+        if (!show)
+        {
+            if (_empty.View is { } shown)
+            {
+                shown.IsVisible = false;
+                shown.Children.Clear();
+            }
+            return;
+        }
+        var empty = _empty.Ensure();
+        empty.IsVisible = true;
+        empty.Children.Clear();
         if (EmptyContent is { } content)
         {
             if (content.Parent is Layout old) old.Remove(content);
-            _empty.Add(content);
+            empty.Add(content);
             return;
         }
         var state = EmptyState!;
@@ -1048,12 +1095,12 @@ public partial class CdsDataTable : CdsControl, ICdsTableRowSource
             action.CommandParameter = state.ActionCommandParameter;
             stack.Add(action);
         }
-        _empty.Add(stack);
+        empty.Add(stack);
     }
 
     /// <summary>The empty-state action button, while it is shown (for tests).</summary>
     internal CdsButton? EmptyActionButton =>
-        _empty.Children.OfType<VerticalStackLayout>().SelectMany(s => s.Children).OfType<CdsButton>().FirstOrDefault();
+        _empty.View?.Children.OfType<VerticalStackLayout>().SelectMany(s => s.Children).OfType<CdsButton>().FirstOrDefault();
 
     void PublishRowCounts()
     {

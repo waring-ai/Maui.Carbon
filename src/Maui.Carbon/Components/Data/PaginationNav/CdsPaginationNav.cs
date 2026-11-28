@@ -252,7 +252,6 @@ public class CdsPaginationNav : CdsControl
         var host = new Grid { WidthRequest = height, HeightRequest = height };
         var fill = new BoxView { InputTransparent = true };
         // The native picker's own focus visuals are stripped: draw Carbon's 2px inset focus outline while it has focus.
-        var ring = new CdsFocusRing(CdsFocusRingStyle.Inset);
         CdsTokens.SetColor(fill, BoxView.ColorProperty, null);
         var picker = new CdsNativePicker
         {
@@ -263,6 +262,8 @@ public class CdsPaginationNav : CdsControl
             IsEnabled = !IsOverflowDisabled,
         };
         picker.SetDynamicResource(Picker.TitleColorProperty, CdsPaginationNavTokens.OverflowGlyph(IsOverflowDisabled));
+        // Added above the picker on its first focus.
+        var ring = new CdsFocusRingSlot(host);
         picker.Focused += (_, _) => ring.IsActive = true;
         picker.Unfocused += (_, _) => ring.IsActive = false;
         SemanticProperties.SetDescription(picker, "Select Page number");
@@ -279,7 +280,6 @@ public class CdsPaginationNav : CdsControl
         host.GestureRecognizers.Add(pointer);
         host.Add(fill);
         host.Add(picker);
-        host.Add(ring);
         return host;
     }
 }

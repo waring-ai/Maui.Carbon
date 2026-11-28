@@ -31,8 +31,7 @@ internal sealed class CdsActionFace : CdsControl
     CdsButtonOutline? _outline;
     Border? _badge;
     CdsText? _badgeText;
-    CdsFocusRing _ring;
-    CdsFocusRingStyle _ringStyle = CdsFocusRingStyle.Inset;
+    readonly CdsFocusRingSlot _ring;
     bool _suspend = true;
 
     string? _text;
@@ -63,10 +62,9 @@ internal sealed class CdsActionFace : CdsControl
         AutomationProperties.SetExcludedWithChildren(_box, true);
 
         _hit = CreateHitTarget();
-        _ring = new CdsFocusRing(_ringStyle);
         _root.Add(_box);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
         HorizontalOptions = LayoutOptions.Start;
         VerticalOptions = LayoutOptions.Start;
         SetChrome(_root);
@@ -104,16 +102,11 @@ internal sealed class CdsActionFace : CdsControl
 
     public CdsFocusRingStyle RingStyle
     {
-        get => _ringStyle;
+        get => _ring.Style;
         set
         {
-            if (_ringStyle == value) return;
-            _ringStyle = value;
-            var index = _root.Children.IndexOf(_ring);
-            if (index < 0) return;
-            _root.Children.RemoveAt(index);
-            _ring = new CdsFocusRing(value);
-            _root.Children.Insert(index, _ring);
+            if (_ring.Style == value) return;
+            _ring.SetStyle(value);
             RefreshVisuals();
         }
     }
@@ -167,7 +160,9 @@ internal sealed class CdsActionFace : CdsControl
         // The outline is drawn by hairlines on the box edge, for the same reason; the Border keeps its 1px (transparent)
         // stroke so the label and icon keep their inset.
         SetBrush(_box, Border.StrokeProperty, null);
-        if (v.Border is not null || _outline is not null) SetColor(EnsureOutline(), CdsButtonOutline.ColorProperty, v.Border);
+        // A border in the fill's own token (filled kinds) draws nothing visible, so only a border of another color builds the outline.
+        var border = v.Border == v.Background ? null : v.Border;
+        if (border is not null || _outline is not null) SetColor(EnsureOutline(), CdsButtonOutline.ColorProperty, border);
         if (_label is not null) SetColor(_label, Label.TextColorProperty, v.Foreground);
         SetColor(_icon, CdsIcon.ColorProperty, v.Icon);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
@@ -313,7 +308,7 @@ internal sealed class CdsActionFace : CdsControl
         CdsTokens.SetColor(_badge, BackgroundColorProperty, CdsColorKeys.SupportError);
         AutomationProperties.SetExcludedWithChildren(_badge, true);
         // Above the box and outline, under the focus ring and the hit target.
-        _root.Children.Insert(_root.Children.IndexOf(_ring), _badge);
+        CdsParts.InsertBefore(_root, _badge, _ring.Ring, _hit);
         return (_badge, _badgeText);
     }
 

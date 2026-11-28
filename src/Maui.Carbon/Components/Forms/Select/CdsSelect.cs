@@ -35,7 +35,7 @@ public partial class CdsSelect : CdsFormField
         var tap = new TapGestureRecognizer();
         tap.Tapped += (_, _) =>
         {
-            if (!IsReadOnly && IsEnabled) Picker.Focus();
+            if (!IsReadOnly && IsEnabled) Picker.Open();
         };
         _chevronHost.GestureRecognizers.Add(tap);
         AutomationProperties.SetIsInAccessibleTree(_chevronHost, false);

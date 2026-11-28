@@ -25,12 +25,13 @@ public class CdsAccordionItem : CdsContainer
 
     readonly VerticalStackLayout _stack = new() { Spacing = 0 };
     readonly BoxView _top = new() { HeightRequest = 1 };
-    readonly BoxView _bottom = new() { HeightRequest = 1, IsVisible = false };
+    // Only the last item of an accordion draws the closing rule.
+    readonly CdsPart<BoxView> _bottom;
     readonly Grid _heading = new();
     readonly BoxView _fill = new() { InputTransparent = true };
     readonly CdsText _title = new() { TypeStyle = CdsTypeStyle.Body01, LineBreakMode = LineBreakMode.WordWrap, InputTransparent = true };
     readonly CdsIcon _chevron = new(CdsIconName.ChevronDown, 16) { InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     readonly ContentView _panel = new() { IsClippedToBounds = true, IsVisible = false };
     readonly ContentView _content = new();
@@ -56,8 +57,8 @@ public class CdsAccordionItem : CdsContainer
         _heading.Add(_fill);
         _heading.Add(_title);
         _heading.Add(_chevron);
-        _heading.Add(_ring);
         _heading.Add(_hit);
+        _ring = new CdsFocusRingSlot(_heading, place: static ring => Grid.SetColumnSpan(ring, 2));
         var pointer = new PointerGestureRecognizer();
         pointer.PointerEntered += (_, _) => SetHeadingHover(true);
         pointer.PointerExited += (_, _) => SetHeadingHover(false);
@@ -67,7 +68,7 @@ public class CdsAccordionItem : CdsContainer
         _stack.Add(_top);
         _stack.Add(_heading);
         _stack.Add(_panel);
-        _stack.Add(_bottom);
+        _bottom = new(static () => new BoxView { HeightRequest = 1 }, bottom => _stack.Add(bottom));
         SetChrome(_stack);
         _heading.SizeChanged += (_, _) => UpdateLayout();
         Rebuild();
@@ -157,7 +158,7 @@ public class CdsAccordionItem : CdsContainer
         // The rule above the item is tinted while this closed item or the item above it is hovered.
         var tintedTop = !disabled && ((_headingHover && !IsOpen) || _neighbourHover);
         SetColor(_top, BoxView.ColorProperty, CdsAccordionTokens.Divider(tintedTop));
-        SetColor(_bottom, BoxView.ColorProperty, CdsAccordionTokens.Divider(_headingHover && !IsOpen && !disabled));
+        if (_bottom.View is { } bottom) SetColor(bottom, BoxView.ColorProperty, CdsAccordionTokens.Divider(_headingHover && !IsOpen && !disabled));
     }
 
     void SetHeadingHover(bool hover)
@@ -253,12 +254,11 @@ public class CdsAccordionItem : CdsContainer
             _title.Margin = new Thickness(CdsSpacing.Spacing05, pad, 0, pad);
         }
         Grid.SetColumnSpan(_fill, 2);
-        Grid.SetColumnSpan(_ring, 2);
         Grid.SetColumnSpan(_hit, 2);
 
         _top.Margin = _flush ? new Thickness(CdsSpacing.Spacing05, 0) : new Thickness(0);
-        _bottom.Margin = _top.Margin;
         _bottom.IsVisible = _isLast;
+        if (_bottom.View is { } bottom) bottom.Margin = _top.Margin;
         _chevron.Rotation = CdsAccordionMetrics.ChevronRotation(IsOpen);
         _panel.IsVisible = IsOpen;
         RefreshVisuals();

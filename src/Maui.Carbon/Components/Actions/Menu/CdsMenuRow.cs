@@ -13,7 +13,7 @@ internal sealed class CdsMenuRow : CdsControl
     readonly CdsIcon? _check;
     readonly CdsIcon? _icon;
     readonly CdsIcon? _caret;
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     bool _highlighted;
     bool _showRing;
@@ -30,8 +30,14 @@ internal sealed class CdsMenuRow : CdsControl
         if (hasSelection)
         {
             _root.ColumnDefinitions.Add(new ColumnDefinition(16));
-            _check = new CdsIcon(CdsIconName.Checkmark, 16) { IsVisible = info.IsSelected };
-            _root.Add(_check, column++);
+            // Choosing an item closes the menu and the rows are rebuilt when it next opens, so only a selected row needs
+            // the check mark.
+            if (info.IsSelected)
+            {
+                _check = new CdsIcon(CdsIconName.Checkmark, 16);
+                _root.Add(_check, column);
+            }
+            column++;
         }
         if (hasIcons)
         {
@@ -61,7 +67,6 @@ internal sealed class CdsMenuRow : CdsControl
         }
 
         foreach (var child in _root.Children.OfType<View>()) child.InputTransparent = true;
-        _ring.InputTransparent = true;
         _hit = CreateHitTarget(info.Kind switch
         {
             MenuRowKind.Selectable => CdsAccessibilityRole.ToggleButton,
@@ -76,12 +81,13 @@ internal sealed class CdsMenuRow : CdsControl
         if (!string.IsNullOrEmpty(info.GroupLabel)) SemanticProperties.SetHint(_hit, info.GroupLabel);
         if (info.Kind is MenuRowKind.Selectable or MenuRowKind.Radio) _hit.IsChecked = info.IsSelected;
         if (info.HasSubmenu) _hit.IsExpanded = false;
-        IsEnabled = info.IsEnabled;
 
         var cell = new Grid();
         cell.Add(_root);
-        cell.Add(_ring);
         cell.Add(_hit);
+        // Before IsEnabled: disabling the row applies its visuals, which reach the ring.
+        _ring = new CdsFocusRingSlot(cell);
+        IsEnabled = info.IsEnabled;
         SetChrome(cell);
     }
 

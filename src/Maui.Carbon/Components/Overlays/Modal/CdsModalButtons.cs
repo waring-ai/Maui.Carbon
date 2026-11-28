@@ -8,7 +8,7 @@ internal sealed class CdsModalCloseButton : CdsControl
     readonly Grid _root = new() { WidthRequest = CdsModalSizing.CloseButtonSize, HeightRequest = CdsModalSizing.CloseButtonSize };
     readonly BoxView _fill = new() { InputTransparent = true };
     readonly CdsIcon _icon = new(CdsIconName.Close, 20) { InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
 
     public CdsModalCloseButton()
@@ -20,8 +20,8 @@ internal sealed class CdsModalCloseButton : CdsControl
         AutomationProperties.SetExcludedWithChildren(_icon, true);
         _root.Add(_fill);
         _root.Add(_icon);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root);
         SetChrome(_root);
         Description = "Close";
         RefreshVisuals();
@@ -58,7 +58,7 @@ internal sealed class CdsModalButton : CdsControl
     readonly Grid _root = new() { HeightRequest = CdsModalSizing.FooterHeight };
     readonly Border _box = new() { StrokeThickness = 1, StrokeShape = new Rectangle(), Padding = 0, InputTransparent = true };
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.TailTruncation, VerticalOptions = LayoutOptions.Start, Margin = new Thickness(15, 14, 15, 0), InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Button);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     CdsButtonKind _kind = CdsButtonKind.Secondary;
     CdsInlineLoading? _loading;
@@ -72,8 +72,8 @@ internal sealed class CdsModalButton : CdsControl
         AutomationProperties.SetExcludedWithChildren(_box, true);
         _box.Content = _label;
         _root.Add(_box);
-        _root.Add(_ring);
         _root.Add(_hit);
+        _ring = new CdsFocusRingSlot(_root, CdsFocusRingStyle.Button);
         SemanticProperties.SetDescription(_hit, text);
         SetChrome(_root);
         RefreshVisuals();

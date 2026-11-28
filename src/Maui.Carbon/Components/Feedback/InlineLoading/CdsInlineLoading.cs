@@ -79,7 +79,8 @@ public class CdsInlineLoading : CdsControl
         nameof(LiveMode), typeof(CdsLiveMode), typeof(CdsInlineLoading), CdsLiveMode.Assertive);
 
     readonly CdsSpinnerView _spinner = new() { IsSmall = true };
-    readonly CdsIcon _icon = new() { IsVisible = false };
+    // Built when first shown: only finished and error show an icon.
+    readonly CdsPart<CdsIcon> _icon;
     readonly CdsText _text = new() { TypeStyle = CdsTypeStyle.Label02, Tone = CdsTextTone.Secondary, VerticalOptions = LayoutOptions.Center };
     readonly Grid _glyph = new() { WidthRequest = 16, HeightRequest = 16, VerticalOptions = LayoutOptions.Center };
     readonly CdsCoalescedAction _announce;
@@ -92,7 +93,7 @@ public class CdsInlineLoading : CdsControl
         _announce = new CdsCoalescedAction(this, AnnounceNow);
         CdsTokens.SetColor(_spinner, CdsSpinnerView.TrackColorProperty, CdsColorKeys.LayerAccent01);
         _glyph.Add(_spinner);
-        _glyph.Add(_icon);
+        _icon = new(static () => new CdsIcon(), icon => _glyph.Add(icon));
         var row = new HorizontalStackLayout { Spacing = CdsSpacing.Spacing03, MinimumHeightRequest = CdsSizing.Small };
         row.Add(_glyph);
         row.Add(_text);
@@ -164,9 +165,12 @@ public class CdsInlineLoading : CdsControl
         SemanticProperties.SetDescription(_spinner, description);
         AutomationProperties.SetIsInAccessibleTree(_spinner, v.Spinner);
         _icon.IsVisible = v.Icon is not null;
-        _icon.Icon = v.Icon;
-        _icon.Description = v.Icon is null ? null : description;
-        if (v.IconColor is not null) CdsTokens.SetColor(_icon, CdsIcon.ColorProperty, v.IconColor);
+        if (_icon.View is { } icon)
+        {
+            icon.Icon = v.Icon;
+            icon.Description = v.Icon is null ? null : description;
+            if (v.IconColor is not null) CdsTokens.SetColor(icon, CdsIcon.ColorProperty, v.IconColor);
+        }
         _text.Text = Description;
         _text.IsVisible = !string.IsNullOrEmpty(Description);
     }

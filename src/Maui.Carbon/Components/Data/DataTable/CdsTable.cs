@@ -1031,12 +1031,17 @@ public class CdsTable : CdsControl
                 Add(tool, c, gridRow);
                 continue;
             }
-            var host = new Grid { BackgroundColor = Colors.Transparent, MinimumHeightRequest = height };
-            if (HeadAt(c) is { IsAi: true })
+            var ai = HeadAt(c) is { IsAi: true };
+            // A text cell of a fixed-height row needs no host: the row already has its height, and the label's own padding
+            // places the text where a padded host would. AI columns keep the host for their gradient, and rows of auto
+            // height for the minimum height (an Auto row ignores a BoxView's).
+            var bareText = fixedHeight && !ai && cell is { Body: null };
+            var host = bareText ? null : new Grid { BackgroundColor = Colors.Transparent, MinimumHeightRequest = height };
+            if (ai)
             {
                 // Carbon: td.cds--table-cell--column-slug gets the AI gradient.
                 EnsureTints();
-                host.Background = _rowTint;
+                host!.Background = _rowTint;
                 visual.AiHosts.Add(host);
             }
             View? content = null;
@@ -1047,11 +1052,11 @@ public class CdsTable : CdsControl
                 if (!flush)
                 {
                     body.HorizontalOptions = align == CdsTableAlignment.End ? LayoutOptions.End : LayoutOptions.Start;
-                    host.Padding = new Thickness(CdsTableTokens.CellPaddingX, _padTop, CdsTableTokens.CellPaddingX, _padBottom);
+                    host!.Padding = new Thickness(CdsTableTokens.CellPaddingX, _padTop, CdsTableTokens.CellPaddingX, _padBottom);
                 }
                 if (cell.RevealOnHover) visual.RevealViews.Add((cell, body));
                 // A custom cell is a group named by its column, so a screen reader entering it hears the header first.
-                CdsSemantics.SetGroupName(host, columnName);
+                CdsSemantics.SetGroupName(host!, columnName);
             }
             else if (cell is not null)
             {
@@ -1069,15 +1074,22 @@ public class CdsTable : CdsControl
                 visual.TextCells.Add(cell);
                 _cellLabels[cell] = label;
                 content = label;
-                host.Padding = new Thickness(CdsTableTokens.CellPaddingX, _padTop, CdsTableTokens.CellPaddingX, _padBottom);
+                var padding = new Thickness(CdsTableTokens.CellPaddingX, _padTop, CdsTableTokens.CellPaddingX, _padBottom);
+                if (host is null)
+                {
+                    label.Padding = padding;
+                    Add(label, c, gridRow);
+                    continue;
+                }
+                host.Padding = padding;
             }
             if (content is not null)
             {
                 // A view that already lives elsewhere (rebuilt rows reuse cell views) is detached first.
                 if (content.Parent is Layout old) old.Remove(content);
-                host.Add(content);
+                host!.Add(content);
             }
-            Add(host, c, gridRow);
+            Add(host!, c, gridRow);
         }
 
         // The child row's views wait for the row's first expansion (EnsureChildRow): most rows are never expanded.
@@ -1569,8 +1581,6 @@ public class CdsTable : CdsControl
             host.Add(layout);
             AutomationProperties.SetExcludedWithChildren(layout, true);
 
-            visual.Ring = new CdsFocusRing(CdsFocusRingStyle.Inset);
-            host.Add(visual.Ring);
             visual.Hit = new CdsHitTarget { Role = CdsAccessibilityRole.Button };
             SemanticProperties.SetDescription(visual.Hit, header.Description ?? $"Sort by {header.Text}");
             var index = _headers.Count - 1;
@@ -1584,6 +1594,7 @@ public class CdsTable : CdsControl
             visual.Hit.Focused += (_, _) => RequestVisuals();
             visual.Hit.Unfocused += (_, _) => RequestVisuals();
             host.Add(visual.Hit);
+            visual.Ring = new CdsFocusRingSlot(host);
             var pointer = new PointerGestureRecognizer();
             pointer.PointerEntered += (_, _) => { _hoverHeader = index; RequestVisuals(); };
             pointer.PointerExited += (_, _) => { if (_hoverHeader == index) _hoverHeader = -1; RequestVisuals(); };
@@ -1809,7 +1820,7 @@ public class CdsTable : CdsControl
         public BoxView Fill = null!;
         public CdsText? Label;
         public CdsIcon? Icon;
-        public CdsFocusRing? Ring;
+        public CdsFocusRingSlot? Ring;
         public CdsHitTarget? Hit;
         public bool Sortable;
         public bool Pressed;

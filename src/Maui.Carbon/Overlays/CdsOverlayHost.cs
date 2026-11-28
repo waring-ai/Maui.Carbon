@@ -12,15 +12,17 @@ public partial class CdsOverlayHost : Grid
     /// <summary>The page template used by the implicit page style: a host around the page's content.</summary>
     public static ControlTemplate PageTemplate { get; } = new(() => new CdsOverlayHost(new ContentPresenter()));
 
+    // The layers over the page, bottom to top: docked non-modal panels, modals over their scrim, then the light-dismiss
+    // catcher and the popups, so a menu, list box or tooltip opened from inside a modal or panel draws above it and a tap
+    // beside it closes the popup, not the modal; toasts on top. Each layer is built when an overlay first needs it: every
+    // page has a host and most never open an overlay, and the six layers cost a native view each (three of them hidden).
+    const int PanelSlot = 0, ModalSlot = 1, DismissSlot = 2, PopupSlot = 3, ToastSlot = 4;
+
     readonly View _content;
-    readonly ContentView _dismissLayer;
-    readonly AbsoluteLayout _popupLayer;
-    readonly Grid _panelLayer;
-    readonly Grid _modalLayer;
-    readonly BoxView _scrim;
-    readonly VerticalStackLayout _toastLayer;
+    readonly View?[] _layers = new View?[5];
     readonly List<CdsOverlay> _overlays = [];
     readonly CdsScopeView _breakpointScope;
+    BoxView? _scrim;
 
     /// <summary>Creates a host. Put the page content in <see cref="Body"/>.</summary>
     public CdsOverlayHost() : this(new ContentView())
@@ -31,25 +33,52 @@ public partial class CdsOverlayHost : Grid
     {
         _content = content;
         _breakpointScope = new CdsScopeView { Content = content };
+        Children.Add(_breakpointScope);
+        SizeChanged += OnHostSizeChanged;
+    }
 
-        _dismissLayer = new ContentView { IsVisible = false, BackgroundColor = Colors.Transparent };
-        var tap = new TapGestureRecognizer();
-        tap.Tapped += (_, _) => DismissTop();
-        _dismissLayer.GestureRecognizers.Add(tap);
+    // The layer in a slot, built and put in its place over the page (above the layers below it that exist) the first time.
+    T Layer<T>(int slot, Func<CdsOverlayHost, T> create) where T : View
+    {
+        if (_layers[slot] is T layer) return layer;
+        layer = create(this);
+        _layers[slot] = layer;
+        var index = Children.IndexOf(_breakpointScope) + 1;
+        for (var i = 0; i < slot; i++)
+            if (_layers[i] is not null) index++;
+        Children.Insert(index, layer);
+        return layer;
+    }
 
-        _popupLayer = new AbsoluteLayout { InputTransparent = true, CascadeInputTransparent = false };
-        _panelLayer = new Grid { InputTransparent = true, CascadeInputTransparent = false };
+    Grid PanelLayer => Layer(PanelSlot, static _ => new Grid { InputTransparent = true, CascadeInputTransparent = false });
 
-        _scrim = new BoxView();
-        _scrim.SetDynamicResource(BoxView.ColorProperty, CdsColorKeys.Overlay);
+    Grid ModalLayer => Layer(ModalSlot, static host =>
+    {
+        var scrim = host._scrim = new BoxView();
+        scrim.SetDynamicResource(BoxView.ColorProperty, CdsColorKeys.Overlay);
         var scrimTap = new TapGestureRecognizer();
-        scrimTap.Tapped += (_, _) => OnScrimTapped();
-        _scrim.GestureRecognizers.Add(scrimTap);
-        AutomationProperties.SetIsInAccessibleTree(_scrim, false);
-        _modalLayer = new Grid { IsVisible = false };
-        _modalLayer.Children.Add(_scrim);
+        scrimTap.Tapped += (_, _) => host.OnScrimTapped();
+        scrim.GestureRecognizers.Add(scrimTap);
+        AutomationProperties.SetIsInAccessibleTree(scrim, false);
+        var layer = new Grid { IsVisible = false };
+        layer.Children.Add(scrim);
+        return layer;
+    });
 
-        _toastLayer = new VerticalStackLayout
+    ContentView DismissLayer => Layer(DismissSlot, static host =>
+    {
+        var layer = new ContentView { IsVisible = false, BackgroundColor = Colors.Transparent };
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) => host.DismissTop();
+        layer.GestureRecognizers.Add(tap);
+        return layer;
+    });
+
+    AbsoluteLayout PopupLayer => Layer(PopupSlot, static _ => new AbsoluteLayout { InputTransparent = true, CascadeInputTransparent = false });
+
+    VerticalStackLayout ToastLayer => Layer(ToastSlot, static host =>
+    {
+        var layer = new VerticalStackLayout
         {
             Spacing = CdsSpacing.Spacing03,
             HorizontalOptions = LayoutOptions.End,
@@ -58,19 +87,10 @@ public partial class CdsOverlayHost : Grid
             InputTransparent = true,
             CascadeInputTransparent = false,
         };
-
-        // Bottom to top: the page, docked non-modal panels, modals over their scrim, then the light-dismiss catcher and
-        // the popups, so a menu, list box or tooltip opened from inside a modal or panel draws above it and a tap beside
-        // it closes the popup, not the modal.
-        Children.Add(_breakpointScope);
-        Children.Add(_panelLayer);
-        Children.Add(_modalLayer);
-        Children.Add(_dismissLayer);
-        Children.Add(_popupLayer);
-        Children.Add(_toastLayer);
-
-        SizeChanged += OnHostSizeChanged;
-    }
+        // Toasts are sized by the viewport too.
+        if (host.Width >= 0) layer.Resources[CdsContextKeys.ViewportWidth] = host.Width;
+        return layer;
+    });
 
     /// <summary>The page content (when the host is used explicitly).</summary>
     public View? Body
@@ -152,23 +172,25 @@ public partial class CdsOverlayHost : Grid
                 overlay.Container.HorizontalOptions = content.HorizontalOptions;
                 overlay.Container.VerticalOptions = content.VerticalOptions;
             }
-            _modalLayer.Children.Add(overlay.Container);
+            var modalLayer = ModalLayer;
+            var scrim = _scrim!;
+            modalLayer.Children.Add(overlay.Container);
             UpdateScrim();
-            _modalLayer.IsVisible = true;
-            _modalLayer.InputTransparent = false;
+            modalLayer.IsVisible = true;
+            modalLayer.InputTransparent = false;
             SetPageBlocked(true);
             // A scrim still fading out after the last modal closed must not finish that fade under this one.
-            if (_scrim.Handler is not null) _scrim.CancelAnimations();
+            if (scrim.Handler is not null) scrim.CancelAnimations();
             if (ShouldAnimate(overlay))
             {
-                _scrim.Opacity = 0;
+                scrim.Opacity = 0;
                 var motion = SlideMotion(options.Dock, Height);
-                _ = _scrim.FadeToAsync(1, motion.Duration, motion.Entrance);
+                _ = scrim.FadeToAsync(1, motion.Duration, motion.Entrance);
                 AnimateIn(overlay.Container, options.Dock);
             }
             else
             {
-                _scrim.Opacity = 1;
+                scrim.Opacity = 1;
             }
         }
         else if (corner)
@@ -176,24 +198,24 @@ public partial class CdsOverlayHost : Grid
             // Pinned to the top end corner of the popup layer, so the light-dismiss catcher under it closes it.
             AbsoluteLayout.SetLayoutFlags(overlay.Container, Microsoft.Maui.Layouts.AbsoluteLayoutFlags.XProportional);
             AbsoluteLayout.SetLayoutBounds(overlay.Container, new Rect(1, 0, AbsoluteLayout.AutoSize, AbsoluteLayout.AutoSize));
-            _popupLayer.Children.Add(overlay.Container);
+            PopupLayer.Children.Add(overlay.Container);
             if (ShouldAnimate(overlay)) AnimateIn(overlay.Container, options.Dock);
         }
         else if (docked)
         {
-            _panelLayer.Children.Add(overlay.Container);
+            PanelLayer.Children.Add(overlay.Container);
             if (ShouldAnimate(overlay)) AnimateIn(overlay.Container, options.Dock);
         }
         else if (options.Anchor is null)
         {
             // Carbon stacks toasts newest on top; a non-modal dialog docked here slides in like a modal one.
-            _toastLayer.Children.Insert(0, overlay.Container);
+            ToastLayer.Children.Insert(0, overlay.Container);
             if (ShouldAnimate(overlay)) AnimateIn(overlay.Container);
         }
         else
         {
             AbsoluteLayout.SetLayoutBounds(overlay.Container, new Rect(0, 0, AbsoluteLayout.AutoSize, AbsoluteLayout.AutoSize));
-            _popupLayer.Children.Add(overlay.Container);
+            PopupLayer.Children.Add(overlay.Container);
         }
 
         UpdateDismissLayer();
@@ -219,7 +241,7 @@ public partial class CdsOverlayHost : Grid
     internal void UpdateScrim()
     {
         var top = _overlays.LastOrDefault(o => o.Layer == CdsOverlayLayer.Modal);
-        if (top is not null) _scrim.SetDynamicResource(BoxView.ColorProperty, top.Options.ScrimColorKey ?? CdsColorKeys.Overlay);
+        if (top is not null) _scrim?.SetDynamicResource(BoxView.ColorProperty, top.Options.ScrimColorKey ?? CdsColorKeys.Overlay);
     }
 
     internal void Remove(CdsOverlay overlay)
@@ -231,38 +253,42 @@ public partial class CdsOverlayHost : Grid
             var last = !HasModal;
             // The page takes input and focus again at once; only the picture fades out.
             if (last) SetPageBlocked(false);
+            var modalLayer = ModalLayer;
             if (ShouldAnimate(overlay))
             {
-                if (last) _modalLayer.InputTransparent = true;
+                if (last) modalLayer.InputTransparent = true;
                 _ = AnimateOutAsync(overlay.Container, last ? _scrim : null, overlay.Options.Dock, () =>
                 {
-                    Release(_modalLayer, overlay);
-                    if (!HasModal) _modalLayer.IsVisible = false;
+                    Release(modalLayer, overlay);
+                    if (!HasModal) modalLayer.IsVisible = false;
                 });
             }
             else
             {
-                Release(_modalLayer, overlay);
-                if (last) _modalLayer.IsVisible = false;
+                Release(modalLayer, overlay);
+                if (last) modalLayer.IsVisible = false;
             }
         }
         else if (overlay.Layer == CdsOverlayLayer.Panel)
         {
-            if (ShouldAnimate(overlay)) _ = AnimateOutAsync(overlay.Container, null, overlay.Options.Dock, () => Release(_panelLayer, overlay));
-            else Release(_panelLayer, overlay);
+            var panelLayer = PanelLayer;
+            if (ShouldAnimate(overlay)) _ = AnimateOutAsync(overlay.Container, null, overlay.Options.Dock, () => Release(panelLayer, overlay));
+            else Release(panelLayer, overlay);
         }
         else if (overlay.Layer == CdsOverlayLayer.Toast)
         {
-            if (ShouldAnimate(overlay)) _ = AnimateOutAsync(overlay.Container, null, CdsOverlayDock.None, () => Release(_toastLayer, overlay));
-            else Release(_toastLayer, overlay);
+            var toastLayer = ToastLayer;
+            if (ShouldAnimate(overlay)) _ = AnimateOutAsync(overlay.Container, null, CdsOverlayDock.None, () => Release(toastLayer, overlay));
+            else Release(toastLayer, overlay);
         }
         else if (overlay.Options.Dock == CdsOverlayDock.TopEnd && overlay.Options.Anchor is null && ShouldAnimate(overlay))
         {
-            _ = AnimateOutAsync(overlay.Container, null, CdsOverlayDock.TopEnd, () => Release(_popupLayer, overlay));
+            var popupLayer = PopupLayer;
+            _ = AnimateOutAsync(overlay.Container, null, CdsOverlayDock.TopEnd, () => Release(popupLayer, overlay));
         }
         else
         {
-            Release(_popupLayer, overlay);
+            Release(PopupLayer, overlay);
         }
         UpdateDismissLayer();
         OnKeyStateChanged();
@@ -421,8 +447,11 @@ public partial class CdsOverlayHost : Grid
         }
     }
 
-    void UpdateDismissLayer() =>
-        _dismissLayer.IsVisible = _overlays.Any(o => o.Options.LightDismiss && o.Layer == CdsOverlayLayer.Popup);
+    void UpdateDismissLayer()
+    {
+        if (_overlays.Any(o => o.Options.LightDismiss && o.Layer == CdsOverlayLayer.Popup)) DismissLayer.IsVisible = true;
+        else if (_layers[DismissSlot] is { } layer) layer.IsVisible = false;
+    }
 
     void SetPageBlocked(bool blocked)
     {
@@ -434,7 +463,7 @@ public partial class CdsOverlayHost : Grid
     {
         var bp = CdsBreakpointExtensions.FromWidth(Width);
         _breakpointScope.Resources[CdsContextKeys.ViewportWidth] = Width;
-        _toastLayer.Resources[CdsContextKeys.ViewportWidth] = Width; // toasts are sized by the viewport too
+        if (_layers[ToastSlot] is { } toasts) toasts.Resources[CdsContextKeys.ViewportWidth] = Width; // toasts are sized by the viewport too
         if (bp != Breakpoint || !_breakpointScope.Resources.ContainsKey(CdsContextKeys.Breakpoint))
         {
             Breakpoint = bp;

@@ -26,7 +26,7 @@ public class CdsOperationalTag : CdsTag
     CdsHitTarget? _hit;
     CdsIcon _iconView = null!;
     CdsText _labelView = null!;
-    CdsFocusRing _ring = null!;
+    CdsFocusRingSlot _ring = null!;
 
     /// <summary>Creates a medium gray operational tag.</summary>
     public CdsOperationalTag()
@@ -79,11 +79,10 @@ public class CdsOperationalTag : CdsTag
         pill.InputTransparent = true;
         var hit = CreateHitTarget();
         _hit = hit;
-        _ring = new CdsFocusRing(CdsFocusRingStyle.Offset, 16);
         var root = new Grid();
         root.Add(pill);
-        root.Add(_ring);
         root.Add(hit);
+        _ring = new CdsFocusRingSlot(root, CdsFocusRingStyle.Offset, 16);
         return root;
     }
 

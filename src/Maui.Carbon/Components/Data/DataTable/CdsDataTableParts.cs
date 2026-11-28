@@ -398,8 +398,8 @@ internal sealed class CdsBatchBarButton : CdsControl
     readonly Grid _root = new() { ColumnSpacing = 0 };
     readonly BoxView _fill = new() { InputTransparent = true };
     readonly CdsText _label = new() { TypeStyle = CdsTypeStyle.BodyCompact01, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-    readonly CdsIcon _icon = new() { IsVisible = false, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
+    readonly CdsIcon? _icon;
+    readonly CdsFocusRingSlot _ring;
     readonly CdsHitTarget _hit;
     bool _iconOnly;
 
@@ -411,26 +411,24 @@ internal sealed class CdsBatchBarButton : CdsControl
         _root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _label.Text = text;
         _label.Margin = new Thickness(CdsSpacing.Spacing05, 0, icon is null ? CdsSpacing.Spacing05 : 0, 0);
-        _icon.Margin = new Thickness(CdsSpacing.Spacing03, 0, CdsSpacing.Spacing05, 0);
+        // The icon never changes, so a button without one (Cancel) never builds it.
         if (icon is { } name)
         {
-            _icon.Icon = name;
-            _icon.IsVisible = true;
+            _icon = new CdsIcon { Icon = name, VerticalOptions = LayoutOptions.Center, InputTransparent = true, Margin = new Thickness(CdsSpacing.Spacing03, 0, CdsSpacing.Spacing05, 0) };
+            AutomationProperties.SetExcludedWithChildren(_icon, true);
         }
         _root.HeightRequest = height;
         AutomationProperties.SetExcludedWithChildren(_label, true);
-        AutomationProperties.SetExcludedWithChildren(_icon, true);
-        _ring.SetColorKey(CdsColorKeys.Layer01);
         _hit = CreateHitTarget();
         SemanticProperties.SetDescription(_hit, text);
         _root.Add(_fill, 0, 0);
         Grid.SetColumnSpan(_fill, 2);
         _root.Add(_label, 0, 0);
-        _root.Add(_icon, 1, 0);
-        _root.Add(_ring, 0, 0);
-        Grid.SetColumnSpan(_ring, 2);
+        if (_icon is not null) _root.Add(_icon, 1, 0);
         _root.Add(_hit, 0, 0);
         Grid.SetColumnSpan(_hit, 2);
+        _ring = new CdsFocusRingSlot(_root, place: static ring => Grid.SetColumnSpan(ring, 2));
+        _ring.SetColorKey(CdsColorKeys.Layer01);
         SetChrome(_root);
         HorizontalOptions = LayoutOptions.Start;
     }
@@ -453,7 +451,8 @@ internal sealed class CdsBatchBarButton : CdsControl
             if (value == _iconOnly) return;
             _iconOnly = value;
             _label.IsVisible = !value;
-            _icon.Margin = value
+            // Only a button with an icon can become icon-only (and back), so the icon exists.
+            _icon!.Margin = value
                 ? new Thickness(CdsSpacing.Spacing05, 0)
                 : new Thickness(CdsSpacing.Spacing03, 0, CdsSpacing.Spacing05, 0);
         }
@@ -481,7 +480,7 @@ internal sealed class CdsBatchBarButton : CdsControl
         SetColor(_fill, BoxView.ColorProperty, CdsTableTokens.BatchButtonFill(pressed, disabled));
         _fill.IsVisible = disabled || pressed || hover;
         SetColor(_label, CdsText.TextColorProperty, disabled ? CdsColorKeys.TextOnColorDisabled : CdsTableTokens.BatchText);
-        SetColor(_icon, CdsIcon.ColorProperty, disabled ? CdsColorKeys.IconOnColorDisabled : CdsColorKeys.IconOnColor);
+        if (_icon is not null) SetColor(_icon, CdsIcon.ColorProperty, disabled ? CdsColorKeys.IconOnColorDisabled : CdsColorKeys.IconOnColor);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
     }
 }

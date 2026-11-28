@@ -18,7 +18,7 @@ public partial class CdsOptionsTile : CdsContainer
     readonly VerticalStackLayout _heading = new() { Spacing = 0, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
     readonly CdsText _title = new() { TypeStyle = CdsTypeStyle.HeadingCompact01, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1 };
     readonly Grid _summaryRow = new() { ColumnSpacing = 0, HeightRequest = CdsSpacing.Spacing05, IsVisible = false };
-    readonly CdsIcon _summaryIcon = new() { IsVisible = false, VerticalOptions = LayoutOptions.Center };
+    readonly CdsPart<CdsIcon> _summaryIcon;
     readonly CdsText _summaryText = new() { TypeStyle = CdsTypeStyle.HelperText01, LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, Margin = new Thickness(0, 0, CdsSpacing.Spacing05, 0) };
     readonly Grid _contentClip = new() { IsClippedToBounds = true, IsVisible = false };
     readonly VerticalStackLayout _content = new() { Spacing = 0, Padding = OptionsTileModel.ContentPadding };
@@ -27,7 +27,7 @@ public partial class CdsOptionsTile : CdsContainer
     readonly CdsMessageAlert _alert = new();
     CdsToggle? _toggle;
     CdsHitTarget? _hit;
-    CdsFocusRing? _ring;
+    CdsFocusRingSlot? _ring;
     HorizontalStackLayout? _lockedNote;
     CdsText? _lockedText;
     bool _headerHover;
@@ -43,7 +43,8 @@ public partial class CdsOptionsTile : CdsContainer
 
         _summaryRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _summaryRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        _summaryRow.Add(_summaryIcon, 0);
+        // The state icon is built when a state first shows one.
+        _summaryIcon = new(static () => new CdsIcon { VerticalOptions = LayoutOptions.Center }, icon => _summaryRow.Insert(0, icon));
         _summaryRow.Add(_summaryText, 1);
         _heading.Add(_title);
         _heading.Add(_summaryRow);
@@ -127,7 +128,7 @@ public partial class CdsOptionsTile : CdsContainer
         SetColor(_chevron, CdsIcon.ColorProperty, CdsOptionsTileTokens.Chevron(state));
         var summary = CdsOptionsTileTokens.Summary(Status, state);
         SetColor(_summaryText, Label.TextColorProperty, summary.Text);
-        SetColor(_summaryIcon, CdsIcon.ColorProperty, summary.IconColor);
+        if (_summaryIcon.View is { } summaryIcon) SetColor(summaryIcon, CdsIcon.ColorProperty, summary.IconColor);
         if (_lockedText is not null) SetColor(_lockedText, Label.TextColorProperty, CdsColorKeys.TextSecondary);
         if (_lockedNote?.Children.FirstOrDefault() is CdsIcon lockIcon) SetColor(lockIcon, CdsIcon.ColorProperty, CdsColorKeys.IconSecondary);
         if (_ring is not null) _ring.IsActive = Is(CdsInteractionState.FocusVisible);
@@ -146,8 +147,8 @@ public partial class CdsOptionsTile : CdsContainer
         var status = Status;
         var text = OptionsTileModel.SummaryText(status, expandable, Summary, InvalidText, WarnText, LockedText);
         var glyph = CdsOptionsTileTokens.Glyph(status);
-        _summaryIcon.Icon = glyph;
         _summaryIcon.IsVisible = glyph is not null;
+        if (_summaryIcon.View is { } summaryIcon) summaryIcon.Icon = glyph;
         _summaryRow.ColumnSpacing = glyph is null ? 0 : CdsSpacing.Spacing02;
         _summaryText.Text = text;
         _summaryRow.IsVisible = !string.IsNullOrEmpty(text) && !OptionsTileModel.IsSummaryHidden(status, IsOpen && expandable);
@@ -233,22 +234,19 @@ public partial class CdsOptionsTile : CdsContainer
         if (!expandable)
         {
             if (_hit is not null) _hit.IsVisible = false;
-            if (_ring is not null) _ring.IsVisible = false;
+            if (_ring is not null) _ring.IsActive = false;
             AutomationProperties.SetExcludedWithChildren(_heading, false);
             SemanticProperties.SetHeadingLevel(_title, SemanticHeadingLevel.Level3);
             return;
         }
         if (_hit is null)
         {
-            _ring = new CdsFocusRing(CdsFocusRingStyle.Inset);
             _hit = CreateHitTarget(CdsAccessibilityRole.Expander);
-            _zone.Add(_ring, 0);
-            Grid.SetColumnSpan(_ring, 2);
             _zone.Add(_hit, 0);
             Grid.SetColumnSpan(_hit, 2);
+            _ring = new CdsFocusRingSlot(_zone, place: static ring => Grid.SetColumnSpan(ring, 2));
         }
         _hit.IsVisible = true;
-        _ring!.IsVisible = true;
         // The header is one expander: the title names it and the summary line is its hint.
         AutomationProperties.SetExcludedWithChildren(_heading, true);
         SemanticProperties.SetHeadingLevel(_title, SemanticHeadingLevel.None);

@@ -25,10 +25,13 @@ public sealed class CdsFieldChrome : Grid
         propertyChanged: static (b, _, _) => ((CdsFieldChrome)b).OnFluidChanged());
 
     readonly Grid _shell = new();
-    readonly Grid _messageBlock = new();
+    // Built when first shown, as are the counter, status icon, message and outlines below: most fields never show an
+    // error, a warning or a counter. The fluid message row holds the message and status icon while the layout is fluid;
+    // until it exists they have no parent there, and it takes them in when it is built.
+    readonly CdsPart<Grid> _messageBlock;
     readonly BoxView _divider = new() { HeightRequest = 1, VerticalOptions = LayoutOptions.Start, Margin = new Thickness(CdsSpacing.Spacing05, 0), InputTransparent = true };
-    readonly BoxView _shellRule = new() { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true, IsVisible = false };
-    readonly CdsFocusRing _fluidOutline = new(CdsFocusRingStyle.Inset);
+    readonly CdsPart<BoxView> _shellRule;
+    readonly CdsFocusRingSlot _fluidOutline;
     // Fluid: fills the rest of a cell taller than the field (a neighbour in a CdsFluidFormRow shows a message), as
     // Carbon's fluid wrappers do with block-size: 100% on a field-01 background.
     // An empty Grid measures 0 high (a BoxView asks for 40), so the fill takes only space the cell has to spare.
@@ -38,15 +41,16 @@ public sealed class CdsFieldChrome : Grid
     double _fieldHeight;
     CdsInteractionState _lastState;
     readonly CdsText _label = new() { TypeStyle = CdsTypeStyle.Label01, Tone = CdsTextTone.Secondary };
-    readonly CdsText _counter = new() { TypeStyle = CdsTypeStyle.Label01, Tone = CdsTextTone.Secondary, HorizontalOptions = LayoutOptions.End };
+    readonly CdsPart<CdsText> _counter;
+    string? _counterText;
     readonly Grid _labelRow = new() { ColumnSpacing = CdsSpacing.Spacing03 };
     readonly Grid _field = new();
     readonly ContentView _inputSlot = new() { VerticalOptions = LayoutOptions.Fill };
     readonly BoxView _rule = new() { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true };
-    readonly CdsFocusRing _outline = new(CdsFocusRingStyle.Inset);
+    readonly CdsFocusRingSlot _outline;
     readonly Grid _overlayGrid = new() { InputTransparent = true };
-    readonly CdsIcon _statusIcon = new() { IsVisible = false, Margin = new Thickness(CdsSpacing.Spacing03, 0, 0, 0) };
-    readonly CdsText _message = new() { TypeStyle = CdsTypeStyle.HelperText01, Tone = CdsTextTone.Helper, IsVisible = false };
+    readonly CdsPart<CdsIcon> _statusIcon;
+    readonly CdsPart<CdsText> _message;
     readonly Dictionary<(BindableObject, BindableProperty), string?> _applied = [];
     readonly CdsMessageAlert _alert = new();
     View? _decorator;
@@ -64,13 +68,31 @@ public sealed class CdsFieldChrome : Grid
         _labelRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         _labelRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _labelRow.Add(_label, 0);
-        _labelRow.Add(_counter, 1);
+        _counter = new(static () =>
+        {
+            var counter = new CdsText { TypeStyle = CdsTypeStyle.Label01, Tone = CdsTextTone.Secondary, HorizontalOptions = LayoutOptions.End };
+            AutomationProperties.SetIsInAccessibleTree(counter, false);
+            return counter;
+        }, counter => _labelRow.Add(counter, 1));
         _labelRow.Margin = new Thickness(0, 0, 0, CdsSpacing.Spacing03);
-        _counter.IsVisible = false;
-        AutomationProperties.SetIsInAccessibleTree(_counter, false);
 
         Trailing = new HorizontalStackLayout { Spacing = 0, VerticalOptions = LayoutOptions.Center };
-        Trailing.Add(_statusIcon);
+        _statusIcon = new(static () => new CdsIcon(), PlaceStatusIcon);
+        _message = new(static () => new CdsText { TypeStyle = CdsTypeStyle.HelperText01, Tone = CdsTextTone.Helper }, PlaceMessage);
+        _fluidOutline = new CdsFocusRingSlot(_shell, place: ring => SetRowSpan((BindableObject)ring, 2));
+        _shellRule = new(static () => new BoxView { HeightRequest = 1, VerticalOptions = LayoutOptions.End, InputTransparent = true }, rule =>
+        {
+            SetRow((BindableObject)rule, 1);
+            CdsParts.InsertBefore(_shell, rule, _fluidOutline.Ring);
+        });
+        _messageBlock = new(static () => new Grid { MinimumHeightRequest = 33, IsVisible = false }, block =>
+        {
+            block.Add(_divider);
+            if (_message.View is { } message) block.Add(message);
+            if (_statusIcon.View is { } icon) block.Add(icon);
+            SetRow((BindableObject)block, 1);
+            CdsParts.InsertBefore(_shell, block, _shellRule.View, _fluidOutline.Ring);
+        });
 
         _field.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
         _field.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
@@ -86,13 +108,10 @@ public sealed class CdsFieldChrome : Grid
         _field.Add(Trailing, 1);
         // Rule and outline span the full field width, including the padding.
         _overlayGrid.Add(_rule);
-        _overlayGrid.Add(_outline);
+        _outline = new CdsFocusRingSlot(_overlayGrid);
         _field.Add(_overlayGrid, 0);
         SetColumnSpan((BindableObject)_overlayGrid, 2);
 
-        _message.Margin = new Thickness(0, CdsSpacing.Spacing02, 0, 0);
-
-        _messageBlock.IsVisible = false;
         SetDynamicResource(ContextFluidProperty, CdsContextKeys.IsFluid);
         // A dynamic resource keeps its last value when the control leaves a fluid form, so re-check on attach.
         Loaded += (_, _) =>
@@ -149,11 +168,17 @@ public sealed class CdsFieldChrome : Grid
     /// <summary>Counter text at the end of the label row ("12/100"); <c>null</c> hides it.</summary>
     public string? Counter
     {
-        get => _counter.Text;
+        get => _counterText;
         set
         {
-            _counter.Text = value;
+            _counterText = value;
             _counter.IsVisible = !string.IsNullOrEmpty(value);
+            if (_counter.View is { } counter)
+            {
+                counter.Text = value;
+                Set(counter, Microsoft.Maui.Controls.Label.TextColorProperty,
+                    _lastState.HasFlag(CdsInteractionState.Disabled) ? CdsColorKeys.TextDisabled : CdsColorKeys.TextSecondary);
+            }
         }
     }
 
@@ -280,7 +305,7 @@ public sealed class CdsFieldChrome : Grid
                 value.VerticalOptions = LayoutOptions.Center;
                 value.PropertyChanged += OnDecoratorPropertyChanged;
                 // After the status icon (when it is in the trailing row), before everything the control added.
-                Trailing.Insert(Trailing.IndexOf(_statusIcon) + 1, value);
+                Trailing.Insert(_statusIcon.View is { } icon ? Trailing.IndexOf(icon) + 1 : 0, value);
             }
             Apply(_lastState);
         }
@@ -320,7 +345,7 @@ public sealed class CdsFieldChrome : Grid
     public bool IsFlat { get; set; }
 
     /// <summary>The message currently shown (helper, error or warning), for the input's accessibility hint.</summary>
-    public string? CurrentMessage => _message.IsVisible ? _message.Text : null;
+    public string? CurrentMessage => _message.View is { IsVisible: true } message ? message.Text : null;
 
     /// <summary>Re-applies colors and texts for a state. Call it from the owner's <c>ApplyVisuals</c>.</summary>
     public void Apply(CdsInteractionState state)
@@ -349,7 +374,7 @@ public sealed class CdsFieldChrome : Grid
                 : ai ? CdsAiTokens.BorderStrong : CdsColorKeys.BorderStrong01));
         Set(_fluidFill, VisualElement.BackgroundColorProperty, IsFlat ? null : CdsColorKeys.Field01);
         Set(_label, Microsoft.Maui.Controls.Label.TextColorProperty, disabled ? CdsColorKeys.TextDisabled : CdsColorKeys.TextSecondary);
-        Set(_counter, Microsoft.Maui.Controls.Label.TextColorProperty, disabled ? CdsColorKeys.TextDisabled : CdsColorKeys.TextSecondary);
+        if (_counter.View is { } counter) Set(counter, Microsoft.Maui.Controls.Label.TextColorProperty, disabled ? CdsColorKeys.TextDisabled : CdsColorKeys.TextSecondary);
 
         _outline.IsActive = !fluid && (focused || invalid);
         _outline.SetColorKey(focused ? CdsColorKeys.Focus : CdsColorKeys.SupportError);
@@ -358,15 +383,17 @@ public sealed class CdsFieldChrome : Grid
 
         if (invalid)
         {
-            _statusIcon.Icon = CdsIconName.WarningFilled;
-            _statusIcon.IsVisible = true;
-            Set(_statusIcon, CdsIcon.ColorProperty, CdsColorKeys.SupportError);
+            var icon = _statusIcon.Ensure();
+            icon.Icon = CdsIconName.WarningFilled;
+            icon.IsVisible = true;
+            Set(icon, CdsIcon.ColorProperty, CdsColorKeys.SupportError);
         }
         else if (warn)
         {
-            _statusIcon.Icon = CdsIconName.WarningAltFilled;
-            _statusIcon.IsVisible = true;
-            Set(_statusIcon, CdsIcon.ColorProperty, CdsColorKeys.SupportWarning);
+            var icon = _statusIcon.Ensure();
+            icon.Icon = CdsIconName.WarningAltFilled;
+            icon.IsVisible = true;
+            Set(icon, CdsIcon.ColorProperty, CdsColorKeys.SupportWarning);
         }
         else
         {
@@ -379,9 +406,12 @@ public sealed class CdsFieldChrome : Grid
         if (invalid && !string.IsNullOrEmpty(InvalidText)) (text, key, alert) = (InvalidText, CdsColorKeys.TextError, InvalidText);
         else if (warn && !string.IsNullOrEmpty(WarnText)) (text, key, alert) = (WarnText, CdsColorKeys.TextPrimary, WarnText);
         else (text, key) = (fluid ? null : HelperText, disabled ? CdsColorKeys.TextDisabled : CdsColorKeys.TextHelper);
-        _message.Text = text;
         _message.IsVisible = !string.IsNullOrEmpty(text);
-        Set(_message, Microsoft.Maui.Controls.Label.TextColorProperty, key);
+        if (_message.View is { } message)
+        {
+            message.Text = text;
+            Set(message, Microsoft.Maui.Controls.Label.TextColorProperty, key);
+        }
         PlaceInlineMessage(isHelper: alert is null);
         // role="alert": an error or warning that appears or changes while the field is on screen is spoken once.
         _alert.Update(this, alert);
@@ -392,8 +422,8 @@ public sealed class CdsFieldChrome : Grid
         _shellRule.IsVisible = fluid && warn;
         _rule.Opacity = IsRuleSuppressed || (fluid && (invalid || warn)) ? 0 : 1;
         Set(_divider, BoxView.ColorProperty, CdsColorKeys.BorderSubtle01);
-        Set(_shellRule, BoxView.ColorProperty, CdsColorKeys.BorderStrong01);
-        Set(_messageBlock, VisualElement.BackgroundColorProperty, CdsColorKeys.Field01);
+        if (_shellRule.View is { } shellRule) Set(shellRule, BoxView.ColorProperty, CdsColorKeys.BorderStrong01);
+        if (_messageBlock.View is { } messageBlock) Set(messageBlock, VisualElement.BackgroundColorProperty, CdsColorKeys.Field01);
 
         _labelRow.IsVisible = (fluid || !HideLabel) && (!string.IsNullOrEmpty(Label) || _counter.IsVisible);
     }
@@ -410,19 +440,19 @@ public sealed class CdsFieldChrome : Grid
     // an invalid or warning message sits under the field.
     void PlaceInlineMessage(bool isHelper)
     {
-        if (!_inline || _layoutFluid) return;
+        if (!_inline || _layoutFluid || _message.View is not { } message) return;
         var column = isHelper ? 0 : 1;
-        if (GetColumn((BindableObject)_message) != column) SetColumn((BindableObject)_message, column);
-        SetColumnSpan((BindableObject)_message, !isHelper && _inlineHugs ? 2 : 1);
-        _message.MaximumWidthRequest = isHelper ? InlineHelperMaxWidth : double.PositiveInfinity;
-        _message.Margin = isHelper ? new Thickness(0, CdsSpacing.Spacing02, CdsSpacing.Spacing05, 0) : new Thickness(0, CdsSpacing.Spacing02, 0, 0);
+        if (GetColumn((BindableObject)message) != column) SetColumn((BindableObject)message, column);
+        SetColumnSpan((BindableObject)message, !isHelper && _inlineHugs ? 2 : 1);
+        message.MaximumWidthRequest = isHelper ? InlineHelperMaxWidth : double.PositiveInfinity;
+        message.Margin = isHelper ? new Thickness(0, CdsSpacing.Spacing02, CdsSpacing.Spacing05, 0) : new Thickness(0, CdsSpacing.Spacing02, 0, 0);
     }
 
     /// <summary>Widest an inline helper text gets (Carbon's <c>label-helper-wrapper</c>: 8rem).</summary>
     internal const double InlineHelperMaxWidth = 128;
 
     /// <summary>The grid column of the message row (for tests): 0 under the label, 1 under the field when inline.</summary>
-    internal int MessageColumn => GetColumn((BindableObject)_message);
+    internal int MessageColumn => _message.View is { } message ? GetColumn((BindableObject)message) : _inline && !_layoutFluid ? 1 : 0;
 
     void OnFluidChanged()
     {
@@ -478,9 +508,9 @@ public sealed class CdsFieldChrome : Grid
         ColumnDefinitions.Clear();
         _shell.Children.Clear();
         _shell.RowDefinitions.Clear();
-        _messageBlock.Children.Clear();
+        _messageBlock.View?.Children.Clear();
         _field.Children.Remove(_labelRow);
-        Trailing.Remove(_statusIcon);
+        if (_statusIcon.View is { } statusIcon) Trailing.Remove(statusIcon);
 
         _layoutFluid = IsFluidLayout;
         _fluidFill.IsVisible = _layoutFluid;
@@ -497,16 +527,11 @@ public sealed class CdsFieldChrome : Grid
         _label.MaxLines = -1;
         _label.LineBreakMode = LineBreakMode.WordWrap;
 
-        Trailing.Insert(0, _statusIcon);
-        _statusIcon.Margin = new Thickness(CdsSpacing.Spacing03, 0, 0, 0);
-        _statusIcon.VerticalOptions = LayoutOptions.Fill;
-        _statusIcon.HorizontalOptions = LayoutOptions.Fill;
+        if (_statusIcon.View is { } icon) PlaceStatusIcon(icon);
         _inputSlot.Margin = new Thickness(0);
         Trailing.VerticalOptions = LayoutOptions.Center;
         Trailing.Margin = new Thickness(0);
         _labelRow.InputTransparent = false;
-        _message.Margin = new Thickness(0, CdsSpacing.Spacing02, 0, 0);
-        _message.MaximumWidthRequest = double.PositiveInfinity;
         var hugs = _inline && _inlineHugs;
         if (_inline)
         {
@@ -521,8 +546,6 @@ public sealed class CdsFieldChrome : Grid
             _labelRow.VerticalOptions = LayoutOptions.Center;
             this.Add(_labelRow, 0, 0);
             this.Add(_field, 1, 0);
-            this.Add(_message, 1, 1);
-            SetColumnSpan((BindableObject)_message, hugs ? 2 : 1);
         }
         else
         {
@@ -533,8 +556,49 @@ public sealed class CdsFieldChrome : Grid
             _labelRow.VerticalOptions = LayoutOptions.Start;
             this.Add(_labelRow, 0, 0);
             this.Add(_field, 0, 1);
-            this.Add(_message, 0, 2);
-            SetColumnSpan((BindableObject)_message, 1);
+        }
+        if (_message.View is { } message) PlaceMessage(message);
+    }
+
+    // Puts the status icon where the layout wants it: first in the trailing row, or at the end of the fluid message row
+    // (once that row exists; it takes the icon in when it is built).
+    void PlaceStatusIcon(CdsIcon icon)
+    {
+        if (_layoutFluid)
+        {
+            icon.Margin = new Thickness(0, CdsSpacing.Spacing03 + 1, CdsSpacing.Spacing05, 0);
+            icon.VerticalOptions = LayoutOptions.Start;
+            icon.HorizontalOptions = LayoutOptions.End;
+            _messageBlock.View?.Add(icon);
+            return;
+        }
+        Trailing.Insert(0, icon);
+        icon.Margin = new Thickness(CdsSpacing.Spacing03, 0, 0, 0);
+        icon.VerticalOptions = LayoutOptions.Fill;
+        icon.HorizontalOptions = LayoutOptions.Fill;
+    }
+
+    // Puts the message row under the field (under the label column when inline), or in the fluid message row after the
+    // divider (once that row exists).
+    void PlaceMessage(CdsText message)
+    {
+        if (_layoutFluid)
+        {
+            message.Margin = new Thickness(CdsSpacing.Spacing05, CdsSpacing.Spacing03 + 1, 48, CdsSpacing.Spacing03);
+            if (_messageBlock.View is { } block) CdsParts.InsertAfter(block, message, _divider);
+            return;
+        }
+        message.Margin = new Thickness(0, CdsSpacing.Spacing02, 0, 0);
+        message.MaximumWidthRequest = double.PositiveInfinity;
+        if (_inline)
+        {
+            this.Add(message, 1, 1);
+            SetColumnSpan((BindableObject)message, _inlineHugs ? 2 : 1);
+        }
+        else
+        {
+            this.Add(message, 0, 2);
+            SetColumnSpan((BindableObject)message, 1);
         }
     }
 
@@ -555,14 +619,9 @@ public sealed class CdsFieldChrome : Grid
         Trailing.Margin = new Thickness(0, 0, 0, 13);
 
         // Message row: divider, text, and the status icon at its end, inside the field's outline.
-        _statusIcon.Margin = new Thickness(0, CdsSpacing.Spacing03 + 1, CdsSpacing.Spacing05, 0);
-        _statusIcon.VerticalOptions = LayoutOptions.Start;
-        _statusIcon.HorizontalOptions = LayoutOptions.End;
-        _message.Margin = new Thickness(CdsSpacing.Spacing05, CdsSpacing.Spacing03 + 1, 48, CdsSpacing.Spacing03);
-        _messageBlock.MinimumHeightRequest = 33;
-        _messageBlock.Add(_divider);
-        _messageBlock.Add(_message);
-        _messageBlock.Add(_statusIcon);
+        _messageBlock.View?.Add(_divider);
+        if (_message.View is { } message) PlaceMessage(message);
+        if (_statusIcon.View is { } icon) PlaceStatusIcon(icon);
 
         // The shell fills the cell it is given (Carbon's block-size: 100%), so fields of different heights in one row line
         // up: below the field and its message, the rest is field-01.
@@ -572,10 +631,13 @@ public sealed class CdsFieldChrome : Grid
         _shell.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         _shell.Add(_fluidFill, 0, 2);
         _shell.Add(_field, 0, 0);
-        _shell.Add(_messageBlock, 0, 1);
-        _shell.Add(_shellRule, 0, 1);
-        _shell.Add(_fluidOutline, 0, 0);
-        SetRowSpan((BindableObject)_fluidOutline, 2);
+        if (_messageBlock.View is { } block) _shell.Add(block, 0, 1);
+        if (_shellRule.View is { } shellRule) _shell.Add(shellRule, 0, 1);
+        if (_fluidOutline.Ring is { } ring)
+        {
+            _shell.Add(ring, 0, 0);
+            SetRowSpan((BindableObject)ring, 2);
+        }
         this.Add(_shell, 0, 0);
     }
 }

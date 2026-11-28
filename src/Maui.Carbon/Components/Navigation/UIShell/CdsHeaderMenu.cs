@@ -37,12 +37,14 @@ public class CdsHeaderMenu : CdsShellItem
 
     readonly CdsItemCollection<CdsHeaderMenuItem> _items = [];
     readonly Grid _root = new();
-    readonly BoxView _fill = new() { InputTransparent = true };
     readonly CdsText _label = new() { LineBreakMode = LineBreakMode.TailTruncation, MaxLines = 1, InputTransparent = true };
     readonly CdsIcon _chevron = new(CdsIconName.ChevronDown, 16) { InputTransparent = true };
-    readonly BoxView _bar = new() { HeightRequest = 3, VerticalOptions = LayoutOptions.End, InputTransparent = true, IsVisible = false };
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Inset);
-    readonly VerticalStackLayout _inline = new() { Spacing = 0, IsVisible = false };
+    // Built when first shown: the fill on hover or while open, the bar when a child is current, the inline list in the
+    // side nav, and the ring on keyboard focus.
+    readonly CdsPart<BoxView> _fill;
+    readonly CdsPart<BoxView> _bar;
+    readonly CdsFocusRingSlot _ring;
+    readonly CdsPart<VerticalStackLayout> _inline;
     readonly CdsHitTarget _hit;
     readonly Grid _triggerRow = new();
     CdsShellPresentation _presentation = CdsShellPresentation.Bar;
@@ -64,16 +66,17 @@ public class CdsHeaderMenu : CdsShellItem
         var row = new HorizontalStackLayout { Spacing = CdsSpacing.Spacing03, Padding = new Thickness(CdsSpacing.Spacing05, 0), InputTransparent = true };
         row.Add(_label);
         row.Add(_chevron);
-        _triggerRow.Add(_fill);
         _triggerRow.Add(row);
-        _triggerRow.Add(_bar);
-        _triggerRow.Add(_ring);
         _hit = CreateHitTarget(CdsAccessibilityRole.Button);
         _triggerRow.Add(_hit);
+        _fill = new(static () => new BoxView { InputTransparent = true }, fill => _triggerRow.Insert(0, fill));
+        _bar = new(static () => new BoxView { HeightRequest = 3, VerticalOptions = LayoutOptions.End, InputTransparent = true },
+            bar => CdsParts.InsertBefore(_triggerRow, bar, _ring?.Ring, _hit));
+        _ring = new CdsFocusRingSlot(_triggerRow);
 
         var stack = new VerticalStackLayout { Spacing = 0 };
         stack.Add(_triggerRow);
-        stack.Add(_inline);
+        _inline = new(static () => new VerticalStackLayout { Spacing = 0 }, inline => stack.Add(inline));
         _root.Add(stack);
         SetChrome(_root);
 
@@ -168,12 +171,12 @@ public class CdsHeaderMenu : CdsShellItem
         {
             v = CdsUIShellTokens.HeaderMenuTrigger(State, open, current && !open);
         }
-        SetColor(_fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         _fill.IsVisible = v.Background is not null;
+        if (_fill.View is { } fill) SetColor(fill, BoxView.ColorProperty, v.Background ?? CdsColorKeys.Layer01);
         SetColor(_label, Microsoft.Maui.Controls.Label.TextColorProperty, v.Foreground);
         SetColor(_chevron, CdsIcon.ColorProperty, CdsColorKeys.IconSecondary);
-        SetColor(_bar, BoxView.ColorProperty, v.Bar ?? CdsColorKeys.BorderInteractive);
         _bar.IsVisible = !sideNav && v.Bar is not null;
+        if (_bar.View is { } bar) SetColor(bar, BoxView.ColorProperty, v.Bar ?? CdsColorKeys.BorderInteractive);
         _ring.IsActive = Is(CdsInteractionState.FocusVisible);
     }
 
@@ -199,7 +202,7 @@ public class CdsHeaderMenu : CdsShellItem
             foreach (CdsHeaderMenuItem item in e.OldItems)
             {
                 item.PropertyChanged -= OnItemPropertyChanged;
-                _inline.Remove(item);
+                _inline.View?.Remove(item);
             }
         if (e.NewItems is not null)
             foreach (CdsHeaderMenuItem item in e.NewItems)
@@ -221,11 +224,11 @@ public class CdsHeaderMenu : CdsShellItem
         {
             item.Presentation = CdsShellPresentation.SideNav;
             item.InSideNavMenu = true;
-            if (item.Parent is null) _inline.Add(item);
+            if (item.Parent is null) _inline.Ensure().Add(item);
         }
-        else if (ReferenceEquals(item.Parent, _inline))
+        else if (_inline.View is { } inline && ReferenceEquals(item.Parent, inline))
         {
-            _inline.Remove(item);
+            inline.Remove(item);
         }
     }
 

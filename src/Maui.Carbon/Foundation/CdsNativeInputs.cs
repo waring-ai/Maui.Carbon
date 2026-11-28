@@ -44,6 +44,13 @@ public sealed class CdsNativePicker : Picker
         this.SetDynamicResource(TextColorProperty, CdsColorKeys.TextPrimary);
         this.SetDynamicResource(TitleColorProperty, CdsColorKeys.TextPlaceholder);
     }
+
+    /// <summary>Opens the platform's list, as a click on the field does (<see cref="VisualElement.Focus"/> only focuses it on Mac Catalyst).</summary>
+    public void Open()
+    {
+        if (Handler is CdsNativePickerHandler handler && handler.TryOpen()) return;
+        Focus();
+    }
 }
 
 /// <summary>Entry handler that strips platform borders, underlines, padding and focus visuals.</summary>
@@ -82,7 +89,11 @@ public partial class CdsNativeEditorHandler : EditorHandler
     partial void Strip();
 }
 
-/// <summary>Picker handler that strips platform borders and focus visuals.</summary>
+/// <summary>
+/// Picker handler that strips platform borders and focus visuals. On Mac Catalyst it also keeps keyboard focus from opening
+/// the list: Tab only focuses the field, as it does a Carbon (HTML) select, and a click, Space, Enter, the arrow keys,
+/// <see cref="CdsNativePicker.Open"/> or <see cref="Picker.IsOpen"/> open it.
+/// </summary>
 public partial class CdsNativePickerHandler : PickerHandler
 {
     /// <summary>The mapper.</summary>
@@ -92,10 +103,29 @@ public partial class CdsNativePickerHandler : PickerHandler
             [nameof(IView.Background)] = static (h, _) => h.Strip(),
         };
 
+    // Setting IsOpen opens the list, so it counts as a request to open, not as keyboard focus.
+    static CdsNativePickerHandler() =>
+        NativeMapper.PrependToMapping(nameof(IPicker.IsOpen), static (h, picker) =>
+        {
+            if (picker.IsOpen) h.ArmOpen();
+        });
+
     /// <summary>Creates the handler.</summary>
     public CdsNativePickerHandler() : base(NativeMapper, CommandMapper)
     {
     }
 
+    /// <summary>Opens the list where focusing the field would not; false where focusing it does.</summary>
+    internal bool TryOpen()
+    {
+        var opened = false;
+        Open(ref opened);
+        return opened;
+    }
+
     partial void Strip();
+
+    partial void ArmOpen();
+
+    partial void Open(ref bool opened);
 }

@@ -13,7 +13,7 @@ public partial class CdsToggle : CdsControl
     readonly Grid _switchRow = new() { ColumnSpacing = CdsSpacing.Spacing03 };
     readonly Grid _trackHost = new() { VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.Start };
     readonly CdsToggleGlyph _glyph = new();
-    readonly CdsFocusRing _ring = new(CdsFocusRingStyle.Offset, 12);
+    readonly CdsFocusRingSlot _ring;
     readonly CdsText _stateText = new() { TypeStyle = CdsTypeStyle.BodyCompact01, VerticalOptions = LayoutOptions.Center };
     readonly CdsHitTarget _hit;
 
@@ -25,7 +25,7 @@ public partial class CdsToggle : CdsControl
         _switchRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _switchRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         _trackHost.Add(_glyph);
-        _trackHost.Add(_ring);
+        _ring = new CdsFocusRingSlot(_trackHost, CdsFocusRingStyle.Offset, 12);
         _switchRow.Add(_trackHost, 0);
         _switchRow.Add(_stateText, 1);
         _stateText.InputTransparent = true;

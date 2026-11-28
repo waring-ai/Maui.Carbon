@@ -179,6 +179,22 @@ public CdsButtonKind Kind
   effective visibility to every descendant, one native update each. Keep long-lived screens attached in a `CdsDeck`
   (Foundation): only its `Active` child is laid out and shown, the others are hidden on their own native view. Code that
   asks whether something is on screen uses `CdsDeck.IsShown`/`IsHidden`, not `IsVisible` alone.
+- A hidden view still gets a handler and a native view (about 0.9 ms of main-thread time and 35 KB each, measured by
+  `tools/profile-gallery.sh`). A part most instances never show (status icons, messages, badges, check marks, outlines,
+  bars) is a `CdsPart<T>` (Foundation), built and inserted the first time its `IsVisible` is set; read it through
+  `.View`, which is null until then. A focus ring is a `CdsFocusRingSlot`: set `IsActive`, never add a hidden
+  `CdsFocusRing`. A part read from `ApplyVisuals` can still be null there, because the base constructor applies the
+  first visuals before the derived constructor has created it.
+- A view whose size cannot depend on its content (a fixed-height row that fills its list) should be a measure
+  boundary: MAUI passes a child's measure invalidation up the native tree until it reaches a view with a fixed layout
+  constraint, and every ancestor it passes re-measures all its children. The side nav's lists override
+  `ComputeConstraintForView` to give their rows `LayoutConstraint.Fixed`, so the current row's label turning semibold
+  lays out that row, not the whole nav. Such a row invalidates its parent itself when its own size does change.
+- A custom `LayoutManager` reuses its last `Measure` in `ArrangeChildren` (the children's `DesiredSize`) when it is
+  arranged at the measured size, as MAUI's layouts do; re-measuring in arrange re-measures every child on every frame of
+  an animation. Drop the cached measure when the layout's measure is invalidated (`CdsGrid` does both).
+- Style a view before adding it to a shown layout: once it has a handler, every property set maps to the native view.
+  Pools of many small views (chart labels) set their properties first, then `Add`.
 - A view removed for good (a screen leaving the back stack, a closed overlay's container) gets `DisconnectHandlers()`:
   a removed subtree keeps its native views and the Loaded and window hooks MAUI put on them, which on iOS and Mac Catalyst
   hold the managed views, and through their event handlers the page. `CdsOverlayHost` does it for overlays.

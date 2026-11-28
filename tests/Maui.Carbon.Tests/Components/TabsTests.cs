@@ -323,9 +323,12 @@ public class TabsRovingFocusTests
     }
 
     [Fact]
-    public void Scroll_buttons_are_not_tab_stops()
+    public void Scroll_buttons_are_built_on_overflow_and_are_not_tab_stops()
     {
         var tabs = Make();
+        // A row that fits never builds them.
+        Assert.DoesNotContain(Walk(tabs).OfType<CdsHitTarget>(), h => h.Role != CdsAccessibilityRole.Tab);
+        tabs.EnsureScrollButtons();
         var others = Walk(tabs).OfType<CdsHitTarget>().Where(h => h.Role != CdsAccessibilityRole.Tab).ToList();
         Assert.NotEmpty(others);
         Assert.All(others, h => Assert.False(h.IsTabStop));
