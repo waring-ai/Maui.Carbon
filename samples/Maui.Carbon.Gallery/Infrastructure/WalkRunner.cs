@@ -89,7 +89,9 @@ public static class WalkRunner
         var dotMemory = DotMemoryControl.FromEnvironment();
         // tools/profile-gallery.sh says which profiler it started (dotTrace's timeline mode leaves no trace in the process).
         var profiler = Environment.GetEnvironmentVariable("CARBON_WALK_PROFILER") is { Length: > 0 } named ? named : "none";
-        var processStart = Process.GetCurrentProcess().StartTime;
+        // iOS does not report a process start time (Mac Catalyst does); there the walk's clock starts here.
+        var processStart = DateTime.Now;
+        if (!OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst()) processStart = Process.GetCurrentProcess().StartTime;
         var beat = new Heartbeat(dispatcher);
         using var metrics = new VisitMetrics();
         var rows = new List<WalkRow>();
