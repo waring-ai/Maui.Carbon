@@ -5,9 +5,13 @@ namespace Maui.Carbon;
 /// <summary>Handler for <see cref="CdsHitTarget"/>: a native button with every bit of native chrome removed.</summary>
 public partial class CdsHitTargetHandler : ButtonHandler
 {
-    /// <summary>The property mapper.</summary>
+    /// <summary>
+    /// The property mapper. It builds on the view mapper, not the button's: a hit target has no text, image, padding, stroke
+    /// or corners, and the button's mappers for them (and the ones MAUI's controls add) would run for every hit target as
+    /// its handler connects, a measurable share of building a table's rows.
+    /// </summary>
     public static readonly IPropertyMapper<CdsHitTarget, CdsHitTargetHandler> HitTargetMapper =
-        new PropertyMapper<CdsHitTarget, CdsHitTargetHandler>(ButtonHandler.Mapper)
+        new PropertyMapper<CdsHitTarget, CdsHitTargetHandler>(ViewHandler.ViewMapper)
         {
             [nameof(IView.Background)] = MapChrome,
             [nameof(CdsHitTarget.Role)] = MapAccessibility,

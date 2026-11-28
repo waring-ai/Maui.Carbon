@@ -95,6 +95,13 @@ internal sealed class CdsFocusRingSlot
         Ring = null;
     }
 
+    /// <summary>Takes over a ring another slot built that the caller has already moved into this slot's host.</summary>
+    public void Adopt(CdsFocusRing ring)
+    {
+        if (_margin is { } margin) ring.Margin = margin;
+        Ring = ring;
+    }
+
     /// <summary>Builds the ring (hidden) and adds it to the host if it does not exist yet, and returns it.</summary>
     public CdsFocusRing Ensure()
     {

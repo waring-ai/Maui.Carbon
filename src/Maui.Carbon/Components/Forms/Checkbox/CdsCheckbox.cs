@@ -8,9 +8,10 @@ namespace Maui.Carbon;
 public partial class CdsCheckbox : CdsControl
 {
     readonly Grid _root = new() { RowSpacing = 0, ColumnSpacing = 0 };
-    readonly Grid _boxHost = new() { WidthRequest = 16, HeightRequest = 16, VerticalOptions = LayoutOptions.Start, HorizontalOptions = LayoutOptions.Start };
+    // The box sits straight in the content grid's first cell (no host of its own: one native view less in every table row).
     readonly CdsCheckGlyph _box = new();
-    readonly CdsFocusRingSlot _ring;
+    // The focus ring shares the box's cell, 3 outside the box (see RingMargin); it moves with the box into the decorated row.
+    CdsFocusRingSlot _ring;
     // The label and the message row are created when first shown: a table's row checkboxes hide their label and never
     // have a message.
     CdsText? _label;
@@ -32,13 +33,11 @@ public partial class CdsCheckbox : CdsControl
         _root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         _root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 
-        _boxHost.Add(_box);
-        _ring = new CdsFocusRingSlot(_boxHost, CdsFocusRingStyle.Offset, CdsRadius.Checkbox);
-        AutomationProperties.SetExcludedWithChildren(_boxHost, true);
+        _ring = CreateRing(_root);
 
         _hit = CreateHitTarget(CdsAccessibilityRole.Checkbox);
 
-        _root.Add(_boxHost, 0, 0);
+        _root.Add(_box, 0, 0);
         _root.Add(_hit, 0, 0);
         Grid.SetColumnSpan(_hit, 2);
 
@@ -67,18 +66,42 @@ public partial class CdsCheckbox : CdsControl
         var main = new Grid { RowSpacing = 0, ColumnSpacing = 0 };
         main.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
         main.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        foreach (View part in new View?[] { _boxHost, _label, _hit }.OfType<View>())
+        foreach (View part in new View?[] { _box, _ring.Ring, _label, _hit }.OfType<View>())
         {
             _root.Remove(part);
             main.Add(part);
         }
         _content = main;
+        var ring = _ring.Ring;
+        _ring = CreateRing(main, ring);
         // After the main view, so the decorator is on top of the hit target and has its own tab stop after the checkbox.
         _row = new CdsDecoratedRow(main, allowInline: true, centersDecorator: false);
         _root.Insert(0, _row);
         Grid.SetColumnSpan(_row, 2);
         return _row;
     }
+
+    // The ring is 22 square, 3 outside the 16px box on every side. Its margin is the box's less 3 all round, so it asks the
+    // cell for exactly what the box does (the Auto column stays 16 wide) and is drawn where a ring around the box would be.
+    CdsFocusRingSlot CreateRing(Layout host, CdsFocusRing? existing = null)
+    {
+        var slot = new CdsFocusRingSlot(host, CdsFocusRingStyle.Offset, CdsRadius.Checkbox, place: PlaceRing);
+        slot.Margin = RingMargin(_box.Margin);
+        if (existing is not null) slot.Adopt(existing);
+        return slot;
+    }
+
+    static void PlaceRing(CdsFocusRing ring)
+    {
+        ring.WidthRequest = 22;
+        ring.HeightRequest = 22;
+        ring.HorizontalOptions = LayoutOptions.Start;
+        ring.VerticalOptions = LayoutOptions.Start;
+        Grid.SetRow(ring, 0);
+        Grid.SetColumn(ring, 0);
+    }
+
+    static Thickness RingMargin(Thickness box) => new(box.Left - 3, box.Top - 3, box.Right - 3, box.Bottom - 3);
 
     /// <summary>Raised when <see cref="IsChecked"/> changes (by the user or in code).</summary>
     public event EventHandler<CheckedChangedEventArgs>? CheckedChanged;
@@ -170,7 +193,8 @@ public partial class CdsCheckbox : CdsControl
             label.Text = Label;
             label.IsVisible = shown;
         }
-        _boxHost.Margin = new Thickness(0, 2, 0, shown ? 0 : 6);
+        _box.Margin = new Thickness(0, 2, 0, shown ? 0 : 6);
+        _ring.Margin = RingMargin(_box.Margin);
         SemanticProperties.SetDescription(_hit, Label);
         RefreshVisuals();
     }

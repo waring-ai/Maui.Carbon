@@ -174,12 +174,16 @@ internal static class PageWalk
         await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk-controls.csv"),
             "control,instances,own_native_views,own_hidden_native_views,pages\n" + string.Concat(ControlTotals(rows).Select(c =>
                 FormattableString.Invariant($"{c.Control},{c.Instances},{c.OwnNative},{c.OwnHidden},{c.Pages}\n"))));
+        await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk-depth.csv"), NativeDepth.ToCsv(Depths));
         await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk-hidden.csv"),
             "owner_and_view,branches,native_views\n" + string.Concat(HiddenPartTotals(rows).Select(p =>
                 FormattableString.Invariant($"\"{p.Part}\",{p.Branches},{p.Native}\n"))));
         await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk-report.md"), Report(app, rows, o, walkClock.Elapsed, profiler, metrics.Seen) + retained.Markdown);
         await File.WriteAllTextAsync(Path.Combine(o.Dir, "walk-done"), $"{rows.Count} visits\n");
     }
+
+    // Each pass-1 stop's native depth census (walk-depth.csv).
+    static readonly List<(string Stop, NativeDepth.Census Census)> Depths = [];
 
     static async Task<WalkRow> VisitAsync(WalkStop stop, int index, int pass, Heartbeat beat, VisitMetrics metrics, WalkOptions o, Func<int> exceptions, double atSeconds)
     {
@@ -209,6 +213,7 @@ internal static class PageWalk
             if (o.Scroll) scrollStall = await ScrollThroughAsync(root, beat);
             if (o.SettleMs > 0) await Task.Delay(o.SettleMs);
             census = TreeCensus.Of(root);
+            if (pass == 1) Depths.Add((stop.Title, NativeDepth.Of(root)));
         }
         catch (Exception ex)
         {

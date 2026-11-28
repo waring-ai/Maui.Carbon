@@ -522,6 +522,33 @@ public class FormsConformanceTests
         Assert.Null(SemanticProperties.GetHint(c.HitTarget));
     }
 
+    [Fact]
+    public void Checkbox_focus_ring_frames_the_box_3_outside_it_and_moves_with_it_into_a_decorated_row()
+    {
+        var box = new CdsCheckbox("Accept");
+        var glyph = Private.Field<CdsCheckGlyph>(box, "_box");
+        Private.Field<CdsFocusRingSlot>(box, "_ring").IsActive = true;
+        var ring = Private.Field<CdsFocusRingSlot>(box, "_ring").Ring!;
+
+        // The box has no host of its own: it and its ring share the content grid's first cell.
+        Assert.Same(glyph.Parent, ring.Parent);
+        Assert.Equal((0, 0), (Grid.GetRow(ring), Grid.GetColumn(ring)));
+        Assert.Equal((22d, 22d), (ring.WidthRequest, ring.HeightRequest));
+        Assert.Equal(new Thickness(-3, -1, -3, -3), ring.Margin);
+        // It asks the cell for no more than the box does.
+        Assert.Equal(glyph.WidthRequest + glyph.Margin.HorizontalThickness, ring.WidthRequest + ring.Margin.HorizontalThickness);
+        Assert.Equal(glyph.HeightRequest + glyph.Margin.VerticalThickness, ring.HeightRequest + ring.Margin.VerticalThickness);
+
+        box.HideLabel = true;
+        Assert.Equal(new Thickness(-3, -1, -3, 3), ring.Margin);
+
+        box.Decorator = new CdsAILabel();
+        var moved = Private.Field<CdsFocusRingSlot>(box, "_ring");
+        Assert.Same(ring, moved.Ring);
+        Assert.Same(glyph.Parent, ring.Parent);
+        Assert.IsType<CdsDecoratedRow>(((Element)ring.Parent!).Parent);
+    }
+
     [Theory]
     [InlineData(null, null, null)]
     [InlineData("own", null, "own")]
