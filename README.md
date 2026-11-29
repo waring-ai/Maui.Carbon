@@ -83,7 +83,8 @@ login).
   flag check until a `MeterListener`, `dotnet-counters monitor --counters Maui.Carbon` or OpenTelemetry listens.
   Optimized iOS, Mac Catalyst and Android builds trim metrics away unless the app sets `<MetricsSupport>true</MetricsSupport>`.
 - **Faster Objective-C calls**: on iOS and Mac Catalyst the package turns on the SDK's typed P/Invoke wrappers
-  (`--require-pinvoke-wrappers`) for your app, so binding calls skip the generic trampoline's per-call signature lookup
+  (`--require-pinvoke-wrappers`) for your app's Release builds (Hot Reload compatible builds, by default every Debug
+  build but NativeAOT, cannot use them), so binding calls skip the generic trampoline's per-call signature lookup
   (about a third less main-thread time in the Relay sample, for about 72 KB more executable). Set
   `<CarbonTypedObjCWrappers>false</CarbonTypedObjCWrappers>` to keep the SDK's default, for example if an SDK update
   fails to compile the generated wrappers.

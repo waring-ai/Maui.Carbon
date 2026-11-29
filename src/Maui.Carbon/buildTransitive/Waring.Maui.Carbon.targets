@@ -15,16 +15,29 @@
     rejects (https://github.com/dotnet/macios/issues/27371, fixed in dotnet/macios#27443). Keeping parameter names in
     trimmed assemblies is the workaround from that issue.
 
+    Hot Reload compatible builds (by default every Debug build except NativeAOT) keep the SDK's default: the wrappers
+    rewrite the P/Invokes in the app's assemblies, which such a build forbids (MT99 "The assembly ... is reloadable, but
+    was modified during a Hot Reload compatible build"). The SDK decides that in a target, after this file is read, so
+    the condition below repeats its default (_ComputeHotReloadCompatibleBuild in Xamarin.Shared.Sdk.targets).
+
     On by default for apps that use the package; set CarbonTypedObjCWrappers to false to keep the SDK's default (for
     example if a future SDK fails to compile the generated wrappers). NativeAOT builds get them too; that combination
     has not been measured.
   -->
   <PropertyGroup>
     <CarbonTypedObjCWrappers Condition="'$(CarbonTypedObjCWrappers)' == ''">true</CarbonTypedObjCWrappers>
+
+    <!-- The SDK's _BundlerDebug: MtouchDebug, else a Debug configuration. -->
+    <_CarbonBundlerDebug>false</_CarbonBundlerDebug>
+    <_CarbonBundlerDebug Condition="'$(MtouchDebug)' == 'true' Or ('$(MtouchDebug)' == '' And '$(Configuration)' == 'Debug')">true</_CarbonBundlerDebug>
+    <!-- The SDK's HotReloadCompatibleBuild default: a debug build that is not NativeAOT. -->
+    <_CarbonHotReloadBuild>$(HotReloadCompatibleBuild)</_CarbonHotReloadBuild>
+    <_CarbonHotReloadBuild Condition="'$(_CarbonHotReloadBuild)' == '' And '$(PublishAot)' != 'true'">$(_CarbonBundlerDebug)</_CarbonHotReloadBuild>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(CarbonTypedObjCWrappers)' == 'true'
-                            And ('$(TargetPlatformIdentifier)' == 'ios' Or '$(TargetPlatformIdentifier)' == 'maccatalyst')">
+                            And ('$(TargetPlatformIdentifier)' == 'ios' Or '$(TargetPlatformIdentifier)' == 'maccatalyst')
+                            And '$(_CarbonHotReloadBuild)' != 'true'">
     <AppBundleExtraOptions>$(AppBundleExtraOptions) --require-pinvoke-wrappers=true</AppBundleExtraOptions>
     <_ExtraTrimmerArgs>$(_ExtraTrimmerArgs) --keep-metadata parametername</_ExtraTrimmerArgs>
   </PropertyGroup>
