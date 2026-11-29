@@ -101,14 +101,14 @@ public abstract partial class CdsChart
         catch
         {
             host.Remove(_root);
-            SetChrome(_root);
+            SetNativeChrome(_root);
             throw;
         }
         _fullscreen.Closed += (_, _) =>
         {
             _fullscreen = null;
             host.Remove(_root);
-            SetChrome(_root);
+            SetNativeChrome(_root);
             BuildToolbar();
             InvalidateMeasure();
             RequestRebuild();

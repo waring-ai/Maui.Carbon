@@ -9,5 +9,8 @@ internal static partial class CdsHandlerRegistry
         handlers.AddHandler<CdsNativeEntry, CdsNativeEntryHandler>();
         handlers.AddHandler<CdsNativeEditor, CdsNativeEditorHandler>();
         handlers.AddHandler<CdsNativePicker, CdsNativePickerHandler>();
+#if IOS || MACCATALYST
+        handlers.AddHandler<CdsControl, CdsControlHandler>();
+#endif
     }
 }

@@ -106,7 +106,7 @@ public abstract partial class CdsChart : CdsControl
             return modal;
         }, modal => CdsParts.InsertBefore(_root, modal, _overlay));
 
-        SetChrome(_root);
+        SetNativeChrome(_root);
         Loaded += (_, _) =>
         {
             SubscribeCollection();

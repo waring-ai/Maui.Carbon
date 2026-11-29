@@ -18,12 +18,12 @@ public class LayoutConformance2Tests
         var button = new CdsButton("Export logs", kind);
         _ = new CdsTheme { Theme = CdsThemeName.White, Body = button };
         var outline = Private.Field<CdsPart<CdsButtonOutline>>(button, "_outline").View;
-        var layout = Private.Field<Grid>(button, "_layout");
+        var label = Private.Field<CdsText>(button, "_label");
         Assert.NotNull(outline);
         Assert.True(outline.IsVisible);
         Assert.Equal(Token(token), outline.Color);
         // The label and icon keep the 1pt inset of the border they sit inside.
-        Assert.Equal(new Thickness(1), layout.Margin);
+        Assert.Equal(16, label.Margin.Left);
 
         // One drawn view filling the face's cell; its 1pt stroke is centered half a point inside the edges, so it covers
         // exactly the outer point of the box.
@@ -54,7 +54,7 @@ public class LayoutConformance2Tests
         Assert.True(outline.IsVisible);
         Assert.Equal(Token("button-tertiary"), outline.Color);
         Assert.DoesNotContain(Private.Field<Grid>(face, "_root").Children, c => c is Border);
-        Assert.Equal(new Thickness(1), Private.Field<Grid>(face, "_layout").Margin);
+        Assert.Equal(new Thickness(1), Private.Field<CdsIcon>(face, "_icon").Margin);
     }
 
     // ---- Controls keep the app's alignment ----

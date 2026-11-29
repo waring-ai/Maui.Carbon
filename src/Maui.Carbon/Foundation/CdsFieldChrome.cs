@@ -15,7 +15,7 @@ namespace Maui.Carbon;
 /// heights in a <see cref="CdsFluidFormRow"/> line up.
 /// </para>
 /// </summary>
-public sealed class CdsFieldChrome : Grid
+public sealed class CdsFieldChrome : Grid, ICdsFlatLayout
 {
     /// <summary>Height of a fluid field: 4rem.</summary>
     public const double FluidFieldHeight = 64;
@@ -114,8 +114,9 @@ public sealed class CdsFieldChrome : Grid
         SetColumnSpan((BindableObject)_overlayGrid, 2);
 
         SetDynamicResource(ContextFluidProperty, CdsContextKeys.IsFluid);
-        // A dynamic resource keeps its last value when the control leaves a fluid form, so re-check on attach.
-        Loaded += (_, _) =>
+        // A dynamic resource keeps its last value when the control leaves a fluid form, so re-check on attach. The field box
+        // reports it: as a control's flat chrome this layout has no native view of its own to be loaded.
+        _field.Loaded += (_, _) =>
         {
             if (_layoutFluid != IsFluidLayout) OnFluidChanged();
         };
@@ -509,6 +510,14 @@ public sealed class CdsFieldChrome : Grid
         // Setup can pass through a state that showed a status icon or an error ring (a number input is out of range until
         // its Max is set): drop them before the field's native views are made, as if they had never been built.
         if (args.OldHandler is not null || args.NewHandler is null) return;
+        ReleaseUnshown();
+    }
+
+    // As a control's flat chrome this layout gets no handler: its control's view reports when it makes the native views.
+    void ICdsFlatLayout.OnHosted() => ReleaseUnshown();
+
+    void ReleaseUnshown()
+    {
         _statusIcon.ReleaseHidden();
         _outline.ReleaseInactive();
         _fluidOutline.ReleaseInactive();

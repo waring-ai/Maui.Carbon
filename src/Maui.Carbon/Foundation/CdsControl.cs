@@ -1,3 +1,4 @@
+
 namespace Maui.Carbon;
 
 /// <summary>
@@ -13,7 +14,7 @@ namespace Maui.Carbon;
 /// <see cref="CdsSemantics"/> instead. A control with nothing interactive inside keeps the name itself.
 /// </para>
 /// </summary>
-public abstract class CdsControl : ContentView, IView
+public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
 {
     static readonly BindableProperty ContextThemeProperty = BindableProperty.Create(
         "ContextTheme", typeof(CdsThemeName), typeof(CdsControl), CdsThemeName.White,
@@ -49,6 +50,14 @@ public abstract class CdsControl : ContentView, IView
     bool _forwardsOnLoad;
     Semantics? _platformSemantics;
     CdsMaxWidthBox? _fillBox;
+    bool _flatChrome;
+    // The size a flat chrome's children were last measured for (see CrossPlatformArrange).
+    Size _flatMeasuredFor = new(-1, -1);
+    // The layout inside a flat border: the size its measure ran at, its desired size with margin, and the watched view.
+    Size _flatContentMeasuredFor = new(-1, -1);
+    Size _flatContentDesired;
+    View? _watchedContent;
+    Size _flatDesired;
 
     /// <summary>Initializes the control: context tracking.</summary>
     protected CdsControl()
@@ -241,12 +250,258 @@ public abstract class CdsControl : ContentView, IView
     /// <summary>The chrome inside the filling box while <see cref="FillsWidth"/> (for tests).</summary>
     internal View? FillingChrome => FillsWidth ? _fillBox!.Content : null;
 
-    /// <summary>Sets the control's visual tree. Controls never let consumers assign <c>Content</c> directly.</summary>
-    protected void SetChrome(View chrome)
+    /// <summary>
+    /// Sets the control's visual tree. Controls never let consumers assign <c>Content</c> directly.
+    /// </summary>
+    /// <remarks>
+    /// On iOS and Mac Catalyst a layout that draws nothing of its own is hosted flat: it gets no native view, and the
+    /// control's view hosts its children (see <c>CdsControlHandler</c>). That saves a native view per control and a level
+    /// of depth for every view inside it, each about 150 native calls. The layout still measures and arranges its
+    /// children. If the control later gives the layout something only a native view can apply (a gradient, opacity,
+    /// transform, clip, shadow, gesture, semantics, or hiding it), the layout gets its own view again. A solid background
+    /// stays flat: the control's view draws it as a layer behind the children.
+    /// Use <see cref="SetNativeChrome"/> for a layout whose own native view is needed (captured as an image, for one).
+    /// </remarks>
+    protected void SetChrome(View chrome) => SetChromeCore(chrome, flat: CanBeFlat(chrome));
+
+    /// <summary>Sets the control's visual tree with a native view of its own on every platform (see <see cref="SetChrome(View)"/>).</summary>
+    protected void SetNativeChrome(View chrome) => SetChromeCore(chrome, flat: false);
+
+    /// <summary>The chrome hosted flat (see <see cref="SetChrome(View)"/>), while it is the control's content.</summary>
+    internal Layout? FlatChrome => FlatRoot switch
     {
-        if (Content is View previous) previous.PropertyChanged -= OnChromePropertyChanged;
+        Layout layout => layout,
+        Border { Content: Layout content } => content,
+        _ => null,
+    };
+
+    /// <summary>The flat chrome as set: <see cref="FlatChrome"/>, or the plain <see cref="Border"/> around it.</summary>
+    internal View? FlatRoot => _flatChrome ? Content : null;
+
+    /// <summary>True for the flat chrome of a control, or the layout inside its flat border: views with no native view
+    /// whose children are placed in the control's coordinates.</summary>
+    internal static bool IsFlatPart(Element element) => element.Parent switch
+    {
+        CdsControl control => control.FlatRoot == element,
+        Border { Parent: CdsControl control } border => control.FlatRoot == border && border.Content == element,
+        _ => false,
+    };
+
+    // Properties after which a flat chrome needs a native view of its own again (see DrawsNothing).
+    static readonly HashSet<string> NativeOnlyProperties =
+    [
+        BackgroundProperty.PropertyName, BackgroundColorProperty.PropertyName, OpacityProperty.PropertyName, ClipProperty.PropertyName,
+        ShadowProperty.PropertyName, IsVisibleProperty.PropertyName, InputTransparentProperty.PropertyName,
+        Microsoft.Maui.Controls.Layout.IsClippedToBoundsProperty.PropertyName, TranslationXProperty.PropertyName,
+        TranslationYProperty.PropertyName, ScaleProperty.PropertyName, ScaleXProperty.PropertyName, ScaleYProperty.PropertyName,
+        RotationProperty.PropertyName, RotationXProperty.PropertyName, RotationYProperty.PropertyName, AutomationIdProperty.PropertyName,
+        SemanticProperties.DescriptionProperty.PropertyName, SemanticProperties.HintProperty.PropertyName,
+        SemanticProperties.HeadingLevelProperty.PropertyName, AutomationProperties.IsInAccessibleTreeProperty.PropertyName,
+        AutomationProperties.ExcludedWithChildrenProperty.PropertyName, ToolTipProperties.TextProperty.PropertyName,
+        FlyoutBase.ContextFlyoutProperty.PropertyName, CdsSemantics.GroupNameProperty.PropertyName, CdsSemantics.GroupHintProperty.PropertyName,
+    ];
+
+    static bool CanBeFlat(View chrome)
+    {
+#if ANDROID || WINDOWS
+        return false;
+#else
+        return chrome switch
+        {
+            Layout layout => IsFlatLayout(layout) && DrawsNothing(layout, root: true),
+            // A plain border around such a layout: the control's view draws the border with MAUI's own border layer.
+            Border border => border.GetType() == typeof(Border) && border.Content is Layout content && IsFlatLayout(content)
+                && DrawsNothing(border, root: true) && DrawsNothing(content, root: false),
+            _ => false,
+        };
+#endif
+    }
+
+    // A layout of MAUI's, or one of Carbon's that needs nothing from a handler of its own (no handler or loaded hooks, no
+    // measure override: the control measures it through its layout manager).
+    static bool IsFlatLayout(Layout layout) => layout.GetType().Assembly == typeof(Layout).Assembly || layout is ICdsFlatLayout;
+
+    // True when nothing of the view's own needs a native view: it is visible and has no paint the control's view cannot
+    // draw for it (a chrome layout's solid background, any fill and stroke of a border; none for the layout in a border),
+    // and no transform, clip, hit testing, gestures or semantics of its own. The chrome's tooltip is the control view's
+    // (unless the control has its own). Its size and alignment are the control's to apply (FlatFrame).
+    static bool DrawsNothing(View chrome, bool root) =>
+        (chrome is Border
+            || (root ? Brush.IsNullOrEmpty(chrome.Background) || chrome.Background is SolidColorBrush
+                : Brush.IsNullOrEmpty(chrome.Background) && chrome.BackgroundColor is null))
+        && chrome.Opacity == 1 && chrome.Clip is null && chrome.Shadow is null && chrome.GestureRecognizers.Count == 0
+        && chrome.IsVisible && !chrome.InputTransparent && chrome is not Layout { IsClippedToBounds: true }
+        && chrome.TranslationX == 0 && chrome.TranslationY == 0 && chrome.Scale == 1 && chrome.ScaleX == 1 && chrome.ScaleY == 1
+        && chrome.Rotation == 0 && chrome.RotationX == 0 && chrome.RotationY == 0
+        && chrome.AutomationId is null && SemanticProperties.GetDescription(chrome) is null && SemanticProperties.GetHint(chrome) is null
+        && SemanticProperties.GetHeadingLevel(chrome) == SemanticHeadingLevel.None
+        && AutomationProperties.GetIsInAccessibleTree(chrome) is null && AutomationProperties.GetExcludedWithChildren(chrome) is null
+        && (root || ToolTipProperties.GetText(chrome) is null) && FlyoutBase.GetContextFlyout(chrome) is null
+        && CdsSemantics.GetGroupName(chrome) is null && CdsSemantics.GetGroupHint(chrome) is null;
+
+    /// <summary>The solid background a flat chrome asks for (MAUI's precedence: the brush, then the color), if any.</summary>
+    internal static Color? FlatBackground(Layout chrome) =>
+        Brush.IsNullOrEmpty(chrome.Background) ? chrome.BackgroundColor : (chrome.Background as SolidColorBrush)?.Color;
+
+    // The control gave its flat chrome something only a native view applies: give it its own view again (for good).
+    void EndFlatChrome()
+    {
+        _flatChrome = false;
+        _flatMeasuredFor = _flatContentMeasuredFor = new Size(-1, -1);
+        Handler?.UpdateValue(nameof(IContentView.Content));
+        ((IView)this).InvalidateMeasure();
+    }
+
+    void OnChromeGesturesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (!FlatDrawsNothing()) EndFlatChrome();
+    }
+
+    bool FlatDrawsNothing() => FlatRoot is not { } root
+        || (DrawsNothing(root, root: true) && (FlatChrome is not { } content || content == root || DrawsNothing(content, root: false)));
+
+    // MAUI measures and arranges a layout through its handler: a handler-less layout measures as zero, its desired size
+    // stays zero, and its own view arranges its children. A flat chrome hosted by the control's view (CdsControlHandler)
+    // has no handler, so the control does all three as MAUI would: it measures the chrome as its handler would
+    // (MeasureFlat), places it from that size (FlatFrame) and arranges its children at the chrome's place in the
+    // control, measuring again for a size other than the one measured for, as a layout's view does. A flat border is
+    // two such views: the border, then its layout inside its stroke and padding.
+    Size ICrossPlatformLayout.CrossPlatformMeasure(double widthConstraint, double heightConstraint)
+    {
+        if (FlatRoot is not { Handler: null } chrome) return Microsoft.Maui.Layouts.LayoutExtensions.MeasureContent(this, widthConstraint, heightConstraint);
+        var padding = Padding;
+        var margin = chrome.Margin;
+        var size = MeasureFlat(chrome, widthConstraint - padding.HorizontalThickness - margin.HorizontalThickness,
+            heightConstraint - padding.VerticalThickness - margin.VerticalThickness, out _flatMeasuredFor);
+        _flatDesired = new Size(size.Width + margin.HorizontalThickness, size.Height + margin.VerticalThickness);
+        return new Size(_flatDesired.Width + padding.HorizontalThickness, _flatDesired.Height + padding.VerticalThickness);
+    }
+
+    Size ICrossPlatformLayout.CrossPlatformArrange(Rect bounds)
+    {
+        if (FlatRoot is not { Handler: null } chrome)
+        {
+            Microsoft.Maui.Layouts.LayoutExtensions.ArrangeContent(this, bounds);
+            return bounds.Size;
+        }
+        var padding = Padding;
+        var frame = FlatFrame(chrome, new Rect(bounds.Left + padding.Left, bounds.Top + padding.Top,
+            bounds.Width - padding.HorizontalThickness, bounds.Height - padding.VerticalThickness), _flatDesired);
+        chrome.Frame = frame;
+        (Handler as ICdsFlatChromeHost)?.FlatChromeArranged(frame);
+        if (frame.Size != _flatMeasuredFor)
+        {
+            _flatMeasuredFor = frame.Size;
+            MeasureFlatCore(chrome, frame.Width, frame.Height);
+        }
+        if (chrome is not Border { Content: Layout content } border)
+        {
+            ((ICrossPlatformLayout)chrome).CrossPlatformArrange(frame);
+            return bounds.Size;
+        }
+
+        // As the border's view arranges its content (Border.CrossPlatformArrange: inside the stroke, then the padding), and
+        // the content's view its children.
+        var inset = border.Padding + border.StrokeThickness;
+        var contentFrame = FlatFrame(content, new Rect(frame.Left + inset.Left, frame.Top + inset.Top,
+            Math.Max(0, frame.Width - inset.HorizontalThickness), Math.Max(0, frame.Height - inset.VerticalThickness)), _flatContentDesired);
+        content.Frame = contentFrame;
+        if (contentFrame.Size != _flatContentMeasuredFor)
+        {
+            _flatContentMeasuredFor = contentFrame.Size;
+            ((ICrossPlatformLayout)content).CrossPlatformMeasure(contentFrame.Width, contentFrame.Height);
+        }
+        ((ICrossPlatformLayout)content).CrossPlatformArrange(contentFrame);
+        return bounds.Size;
+    }
+
+    // MAUI's measure of a view through its handler (GetDesiredSizeFromHandler on iOS), margin excluded. measuredFor: the
+    // size the view's own measure ran at (its view measures again when arranged at another).
+    Size MeasureFlat(View chrome, double widthConstraint, double heightConstraint, out Size measuredFor)
+    {
+        IView view = chrome;
+        widthConstraint = IsSet(view.Width) ? view.Width : Math.Min(widthConstraint, view.MaximumWidth);
+        heightConstraint = IsSet(view.Height) ? view.Height : Math.Min(heightConstraint, view.MaximumHeight);
+        measuredFor = new Size(widthConstraint, heightConstraint);
+        var size = MeasureFlatCore(chrome, widthConstraint, heightConstraint);
+        return new Size(Resolve(size.Width, view.Width, view.MinimumWidth, view.MaximumWidth),
+            Resolve(size.Height, view.Height, view.MinimumHeight, view.MaximumHeight));
+
+        // As MAUI resolves it: comparisons, since an unset minimum is NaN.
+        static double Resolve(double measured, double explicitLength, double min, double max)
+        {
+            var length = IsSet(explicitLength) ? explicitLength : measured;
+            if (max < length) length = max;
+            if (min > length) length = min;
+            return length;
+        }
+    }
+
+    // The view's own measure (its CrossPlatformMeasure): a layout's through its layout manager; a border's is its content's
+    // (measured as the content's handler would) inside its padding and stroke (Border.CrossPlatformMeasure).
+    Size MeasureFlatCore(View chrome, double widthConstraint, double heightConstraint)
+    {
+        if (chrome is not Border { Content: Layout content } border) return ((ICrossPlatformLayout)chrome).CrossPlatformMeasure(widthConstraint, heightConstraint);
+        var inset = border.Padding + border.StrokeThickness;
+        var margin = content.Margin;
+        var size = MeasureFlat(content, widthConstraint - inset.HorizontalThickness - margin.HorizontalThickness,
+            heightConstraint - inset.VerticalThickness - margin.VerticalThickness, out _flatContentMeasuredFor);
+        _flatContentDesired = new Size(size.Width + margin.HorizontalThickness, size.Height + margin.VerticalThickness);
+        return new Size(_flatContentDesired.Width + inset.HorizontalThickness, _flatContentDesired.Height + inset.VerticalThickness);
+    }
+
+    // MAUI's frame of a view from its desired size (LayoutExtensions.ComputeFrame), for a chrome whose desired size MAUI
+    // cannot hold.
+    static Rect FlatFrame(View chrome, Rect bounds, Size desired)
+    {
+        IView view = chrome;
+        var margin = view.Margin;
+        var width = view.HorizontalLayoutAlignment == Microsoft.Maui.Primitives.LayoutAlignment.Fill && !IsSet(view.Width) ? Math.Min(bounds.Width, view.MaximumWidth) : desired.Width;
+        var height = view.VerticalLayoutAlignment == Microsoft.Maui.Primitives.LayoutAlignment.Fill && !IsSet(view.Height) ? Math.Min(bounds.Height, view.MaximumHeight) : desired.Height;
+        return new Rect(
+            Align(bounds.X, margin.Left, margin.Right, bounds.Width, desired.Width, view.HorizontalLayoutAlignment, view.Width, view.MaximumWidth),
+            Align(bounds.Y, margin.Top, margin.Bottom, bounds.Height, desired.Height, view.VerticalLayoutAlignment, view.Height, view.MaximumHeight),
+            Math.Max(0, width - margin.HorizontalThickness), Math.Max(0, height - margin.VerticalThickness));
+
+        static double Align(double start, double startMargin, double endMargin, double length, double desired, Microsoft.Maui.Primitives.LayoutAlignment alignment, double explicitLength, double max)
+        {
+            if (alignment == Microsoft.Maui.Primitives.LayoutAlignment.Fill && (IsSet(explicitLength) || !double.IsInfinity(max)))
+            {
+                alignment = Microsoft.Maui.Primitives.LayoutAlignment.Center;
+                if (!IsSet(explicitLength)) desired = Math.Min(length, max);
+            }
+            var free = length - desired;
+            if (free < 0 && startMargin > 0 && startMargin + endMargin >= length && desired - startMargin - endMargin <= length) free = 0;
+            return start + startMargin + alignment switch
+            {
+                Microsoft.Maui.Primitives.LayoutAlignment.Center => free / 2,
+                Microsoft.Maui.Primitives.LayoutAlignment.End => free,
+                _ => 0,
+            };
+        }
+    }
+
+    static bool IsSet(double length) => length >= 0;
+
+    void SetChromeCore(View chrome, bool flat)
+    {
+        if (Content is View previous) Watch(previous, false);
+        if (_watchedContent is { } previousContent) Watch(previousContent, false);
+        _watchedContent = null;
         chrome.PropertyChanged += OnChromePropertyChanged;
+        if (flat)
+        {
+            if (chrome.GestureRecognizers is System.Collections.Specialized.INotifyCollectionChanged gestures) gestures.CollectionChanged += OnChromeGesturesChanged;
+            // The layout in a flat border is watched too: it has no native view either.
+            if (chrome is Border { Content: Layout content })
+            {
+                _watchedContent = content;
+                Watch(content, true);
+            }
+        }
         _settingChrome = true;
+        // Read by the handler while it maps the new content.
+        _flatChrome = flat;
         try
         {
             Content = chrome;
@@ -263,12 +518,25 @@ public abstract class CdsControl : ContentView, IView
         }
     }
 
+    void Watch(View view, bool watch)
+    {
+        var gestures = view.GestureRecognizers as System.Collections.Specialized.INotifyCollectionChanged;
+        view.PropertyChanged -= OnChromePropertyChanged;
+        if (gestures is not null) gestures.CollectionChanged -= OnChromeGesturesChanged;
+        if (!watch) return;
+        view.PropertyChanged += OnChromePropertyChanged;
+        if (gestures is not null) gestures.CollectionChanged += OnChromeGesturesChanged;
+    }
+
     // Hiding or showing the chrome changes this control's size (see MeasureOverride), but MAUI does not re-measure the
     // control for it: an Auto column kept the header navigation's old width, and after a window resize the header's
     // global actions were laid out from a measure taken while the navigation was hidden, past the window edge.
     void OnChromePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != IsVisibleProperty.PropertyName) return;
+        if (_flatChrome && e.PropertyName is { } name
+            && ((sender is Border && name == Border.ContentProperty.PropertyName) || (NativeOnlyProperties.Contains(name) && !FlatDrawsNothing())))
+            EndFlatChrome();
+        if (sender != Content || e.PropertyName != IsVisibleProperty.PropertyName) return;
         ((IView)this).InvalidateMeasure();
         (Parent as IView)?.InvalidateMeasure();
     }

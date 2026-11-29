@@ -64,6 +64,52 @@ public class DataTableTests
         Assert.Contains(ContainerSemanticsAuditTests.Walk(table).OfType<CdsText>(), l => SemanticProperties.GetDescription(l) == "Status: Stopped");
     }
 
+    // A virtualized (sticky) table, whose rows have a fixed height, with a label template in its second column.
+    static CdsDataTable LabelCellTable(Action<CdsText>? setup = null)
+    {
+        var table = new CdsDataTable { StickyHeader = true };
+        table.Headers.Add(new CdsDataTableHeader { Key = "name", Header = "Name", ValueSelector = o => (string)o });
+        table.Headers.Add(new CdsDataTableHeader
+        {
+            Key = "count",
+            Header = "Open issues",
+            CellTemplate = new DataTemplate(() =>
+            {
+                var label = new CdsText();
+                label.SetBinding(Label.TextProperty, nameof(string.Length));
+                setup?.Invoke(label);
+                return label;
+            }),
+        });
+        table.ItemsSource = new List<string> { "alpha", "beta" };
+        Assert.True(table.Table.IsVirtual);
+        return table;
+    }
+
+    [Fact]
+    public void A_label_cell_goes_in_the_row_without_a_host_and_is_read_with_its_column()
+    {
+        var table = LabelCellTable();
+        var label = ContainerSemanticsAuditTests.Walk(table).OfType<CdsText>().Single(t => t.Text == "5");
+
+        // In the row itself, not alone in a host named by its column.
+        Assert.Null(CdsSemantics.GetGroupName((Element)label.Parent!));
+        Assert.Equal("Open issues: 5", SemanticProperties.GetDescription(label));
+        Assert.Equal(CdsTableTokens.CellPaddingX, label.Margin.Left);
+        label.Text = "6";
+        Assert.Equal("Open issues: 6", SemanticProperties.GetDescription(label));
+    }
+
+    [Fact]
+    public void A_label_cell_with_its_own_name_keeps_its_host()
+    {
+        var table = LabelCellTable(label => SemanticProperties.SetDescription(label, "Open issue count"));
+        var label = ContainerSemanticsAuditTests.Walk(table).OfType<CdsText>().First(t => t.Text == "5");
+
+        Assert.Equal("Open issue count", SemanticProperties.GetDescription(label));
+        Assert.Equal("Open issues", CdsSemantics.GetGroupName((Element)label.Parent!));
+    }
+
     // ----- CN-14: actions follow Command.CanExecute -----
 
     sealed class Gate(Func<object?, bool> canExecute) : System.Windows.Input.ICommand

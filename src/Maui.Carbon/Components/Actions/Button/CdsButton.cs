@@ -12,9 +12,9 @@ public partial class CdsButton : CdsControl
 
     readonly Grid _root = new();
     // The label and icon sit 1 inside the face (where a 1px border would be): the fill is on the root and the outline is
-    // drawn over it, so no Border is needed (one native view less in every button).
-    readonly Grid _layout = new() { ColumnSpacing = 0, Margin = 1 };
-    readonly CdsText _label = new() { LineBreakMode = LineBreakMode.WordWrap };
+    // drawn over it, so no Border is needed (one native view less in every button). They are the root's own children, placed
+    // by their margins (the icon's column is the label's end margin), so no layout of their own is needed either.
+    readonly CdsText _label = new() { LineBreakMode = LineBreakMode.WordWrap, InputTransparent = true };
     readonly CdsPart<CdsIcon> _icon;
     readonly CdsHitTarget _hit;
     // Built when first shown: most buttons have no icon, only the outlined kinds draw the outline, and the ring shows only
@@ -25,17 +25,19 @@ public partial class CdsButton : CdsControl
     /// <summary>Creates a large primary button.</summary>
     public CdsButton()
     {
-        _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        _layout.Add(_label, 0);
-        _icon = new(static () => new CdsIcon(), icon => _layout.Add(icon, 1));
-        _layout.InputTransparent = true;
-        AutomationProperties.SetExcludedWithChildren(_layout, true);
+        // The hit target names the button: the label and icon are hidden from assistive technology and from input.
+        AutomationProperties.SetExcludedWithChildren(_label, true);
+        _icon = new(static () =>
+        {
+            var icon = new CdsIcon { InputTransparent = true };
+            AutomationProperties.SetExcludedWithChildren(icon, true);
+            return icon;
+        }, icon => CdsParts.InsertAfter(_root, icon, _label));
 
         _hit = CreateHitTarget();
-        _root.Add(_layout);
+        _root.Add(_label);
         _root.Add(_hit);
-        _outline = new(static () => new CdsButtonOutline(), outline => CdsParts.InsertAfter(_root, outline, _layout));
+        _outline = new(static () => new CdsButtonOutline(), outline => CdsParts.InsertAfter(_root, outline, _icon.View ?? (View)_label));
         _ring = new CdsFocusRingSlot(_root, CdsFocusRingStyle.Button);
         HorizontalOptions = LayoutOptions.Start;
         UpdateMaxWidth();
@@ -57,6 +59,9 @@ public partial class CdsButton : CdsControl
         base.OnPropertyChanged(propertyName);
         if (propertyName == HorizontalOptionsProperty.PropertyName) UpdateMaxWidth();
     }
+
+    // 1 inside the face, where a 1px border would be.
+    static Thickness Inset(Thickness margin) => new(margin.Left + 1, margin.Top + 1, margin.Right + 1, margin.Bottom + 1);
 
     // A button is at most 20rem wide (inline-size: max-content; max-inline-size: 20rem). An app that fills a button asks for a
     // full-width one (Carbon's inline-size: 100%; max-inline-size: none in login forms, modal footers and fluid sets): the
@@ -127,11 +132,9 @@ public partial class CdsButton : CdsControl
             _root.HeightRequest = height;
             if (icon is not null)
             {
-                Grid.SetColumn(icon, 0);
-                Grid.SetColumnSpan(icon, 2);
                 icon.HorizontalOptions = LayoutOptions.Center;
                 icon.VerticalOptions = LayoutOptions.Center;
-                icon.Margin = 0;
+                icon.Margin = Inset(default);
             }
         }
         else
@@ -142,25 +145,22 @@ public partial class CdsButton : CdsControl
             if (ghost)
             {
                 // Ghost: icon sits 8 after the label, 15 end padding.
-                _label.Margin = new Thickness(15, padTop, Icon is null ? 15 : 0, padTop);
+                // The label's end margin keeps the icon's room (8 + icon + 15) clear.
+                _label.Margin = Inset(new Thickness(15, padTop, Icon is null ? 15 : 8 + iconSize + 15, padTop));
                 if (icon is not null)
                 {
-                    Grid.SetColumn(icon, 1);
-                    Grid.SetColumnSpan(icon, 1);
-                    icon.HorizontalOptions = LayoutOptions.Start;
-                    icon.Margin = new Thickness(8, iconTop - 1, 15, 0);
+                    icon.HorizontalOptions = LayoutOptions.End;
+                    icon.Margin = Inset(new Thickness(8, iconTop - 1, 15, 0));
                 }
             }
             else
             {
                 // Others: 63 end padding reserves the icon column; the icon is pinned 16 from the end edge.
-                _label.Margin = new Thickness(15, padTop, 63, padTop);
+                _label.Margin = Inset(new Thickness(15, padTop, 63, padTop));
                 if (icon is not null)
                 {
-                    Grid.SetColumn(icon, 0);
-                    Grid.SetColumnSpan(icon, 2);
                     icon.HorizontalOptions = LayoutOptions.End;
-                    icon.Margin = new Thickness(0, iconTop - 1, 16 - 1, 0);
+                    icon.Margin = Inset(new Thickness(0, iconTop - 1, 16 - 1, 0));
                 }
             }
             if (icon is not null) icon.VerticalOptions = LayoutOptions.Start;

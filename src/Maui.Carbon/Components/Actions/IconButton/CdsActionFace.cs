@@ -22,10 +22,10 @@ internal sealed class CdsActionFace : CdsControl
 {
     readonly Grid _root = new();
     // The label and icon sit 1 inside the face (where a 1px border would be): the fill is on the root and the outline is
-    // drawn over it, so no Border is needed (one native view less in every button).
-    readonly Grid _layout = new() { ColumnSpacing = 0, Margin = 1 };
+    // drawn over it, so no Border is needed (one native view less in every button). They are the root's own children, placed
+    // by their margins (the icon's column is the label's end margin), so no layout of their own is needed either.
     CdsText? _label; // made when the face first shows text (icon-only faces never do)
-    readonly CdsIcon _icon = new() { IsVisible = false };
+    readonly CdsIcon _icon = new() { IsVisible = false, InputTransparent = true };
     readonly CdsHitTarget _hit;
     // The outline and the badge are created when first needed: most faces (ghost icon buttons, overflow menus) never have
     // either, and a table has one in every row.
@@ -55,14 +55,11 @@ internal sealed class CdsActionFace : CdsControl
 
     public CdsActionFace()
     {
-        _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        _layout.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        _layout.Add(_icon, 1);
-        _layout.InputTransparent = true;
-        AutomationProperties.SetExcludedWithChildren(_layout, true);
+        // The hit target names the face: the label and icon are hidden from assistive technology and from input.
+        AutomationProperties.SetExcludedWithChildren(_icon, true);
 
         _hit = CreateHitTarget();
-        _root.Add(_layout);
+        _root.Add(_icon);
         _root.Add(_hit);
         _ring = new CdsFocusRingSlot(_root);
         HorizontalOptions = LayoutOptions.Start;
@@ -210,11 +207,9 @@ internal sealed class CdsActionFace : CdsControl
         {
             _root.WidthRequest = height;
             _root.HeightRequest = height;
-            Grid.SetColumn(_icon, 0);
-            Grid.SetColumnSpan(_icon, 2);
             _icon.HorizontalOptions = LayoutOptions.Center;
             _icon.VerticalOptions = LayoutOptions.Center;
-            _icon.Margin = 0;
+            _icon.Margin = Inset(default);
         }
         else
         {
@@ -223,19 +218,17 @@ internal sealed class CdsActionFace : CdsControl
             label!.VerticalOptions = LayoutOptions.Start;
             if (_mode == CdsActionFaceMode.Inline)
             {
-                label.Margin = new Thickness(15, padTop, _iconName is null ? 15 : 0, padTop);
-                Grid.SetColumn(_icon, 1);
-                Grid.SetColumnSpan(_icon, 1);
-                _icon.HorizontalOptions = LayoutOptions.Start;
-                _icon.Margin = new Thickness(8, iconTop - 1, 15, 0);
+                // The label's end margin keeps the icon's room (8 + icon + 15) clear.
+                var iconRoom = _icon.IsVisible ? 8 + iconSize + 15 : 0;
+                label.Margin = Inset(new Thickness(15, padTop, (_iconName is null ? 15 : 0) + iconRoom, padTop));
+                _icon.HorizontalOptions = LayoutOptions.End;
+                _icon.Margin = Inset(new Thickness(8, iconTop - 1, 15, 0));
             }
             else
             {
-                label.Margin = new Thickness(15, padTop, 63, padTop);
-                Grid.SetColumn(_icon, 0);
-                Grid.SetColumnSpan(_icon, 2);
+                label.Margin = Inset(new Thickness(15, padTop, 63, padTop));
                 _icon.HorizontalOptions = LayoutOptions.End;
-                _icon.Margin = new Thickness(0, iconTop - 1, 15, 0);
+                _icon.Margin = Inset(new Thickness(0, iconTop - 1, 15, 0));
             }
             _icon.VerticalOptions = LayoutOptions.Start;
         }
@@ -281,12 +274,15 @@ internal sealed class CdsActionFace : CdsControl
         RefreshVisuals();
     }
 
+    // 1 inside the face, where a 1px border would be.
+    static Thickness Inset(Thickness margin) => new(margin.Left + 1, margin.Top + 1, margin.Right + 1, margin.Bottom + 1);
+
     CdsText EnsureLabel()
     {
         if (_label is not null) return _label;
-        _label = new CdsText { LineBreakMode = LineBreakMode.WordWrap };
-        _layout.Children.Insert(0, _label);
-        Grid.SetColumn(_label, 0);
+        _label = new CdsText { LineBreakMode = LineBreakMode.WordWrap, InputTransparent = true };
+        AutomationProperties.SetExcludedWithChildren(_label, true);
+        _root.Children.Insert(0, _label);
         return _label;
     }
 
@@ -314,7 +310,7 @@ internal sealed class CdsActionFace : CdsControl
     {
         if (_outline is not null) return _outline;
         _outline = new CdsButtonOutline();
-        _root.Children.Insert(_root.Children.IndexOf(_layout) + 1, _outline);
+        _root.Children.Insert(_root.Children.IndexOf(_icon) + 1, _outline);
         return _outline;
     }
 

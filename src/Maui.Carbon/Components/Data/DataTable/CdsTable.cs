@@ -1048,6 +1048,24 @@ public class CdsTable : CdsControl
                 Add(bareBody, c, gridRow);
                 continue;
             }
+            // So does a custom cell that is a single label: placed as the table's own text cells are, with the column in its
+            // accessible name (a group name on the label itself would hide its text from VoiceOver), kept current as its text
+            // changes. A host would cost a native view per cell.
+            if (fixedHeight && !ai && !flush && cell?.Body is CdsText leaf && IsBareLeaf(leaf))
+            {
+                leaf.VerticalOptions = _topAligned ? LayoutOptions.Start : LayoutOptions.Center;
+                leaf.HorizontalOptions = align == CdsTableAlignment.End ? LayoutOptions.End : LayoutOptions.Start;
+                leaf.Margin = new Thickness(CdsTableTokens.CellPaddingX, _padTop, CdsTableTokens.CellPaddingX, _padBottom);
+                leaf.SetValue(CellPlacedProperty, true);
+                leaf.SetValue(ColumnNameProperty, columnName);
+                NameLeaf(leaf);
+                leaf.PropertyChanged -= OnLeafPropertyChanged;
+                leaf.PropertyChanged += OnLeafPropertyChanged;
+                if (cell.RevealOnHover) visual.RevealViews.Add((cell, leaf));
+                if (leaf.Parent is Layout leafParent) leafParent.Remove(leaf);
+                Add(leaf, c, gridRow);
+                continue;
+            }
             var host = bareText ? null : new Grid { BackgroundColor = Colors.Transparent, MinimumHeightRequest = height };
             if (ai)
             {
@@ -1816,12 +1834,36 @@ public class CdsTable : CdsControl
         body is Microsoft.Maui.Controls.Layout or ContentView
         && (body.GetValue(CellPlacedProperty) is true || (body.Margin == default && CdsSemantics.GetGroupName(body) is null));
 
+    // A label body with nothing of its own a placement would overwrite (margin, accessible name or group name).
+    static bool IsBareLeaf(CdsText leaf) =>
+        leaf.GetValue(CellPlacedProperty) is true
+        || (leaf.Margin == default && SemanticProperties.GetDescription(leaf) is null && CdsSemantics.GetGroupName(leaf) is null);
+
+    static void NameLeaf(CdsText leaf)
+    {
+        var name = CellName((string?)leaf.GetValue(ColumnNameProperty), leaf.Text);
+        if (name is null) leaf.ClearValue(SemanticProperties.DescriptionProperty);
+        else SemanticProperties.SetDescription(leaf, name);
+    }
+
+    static void OnLeafPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == Microsoft.Maui.Controls.Label.TextProperty.PropertyName && sender is CdsText leaf && leaf.GetValue(CellPlacedProperty) is true) NameLeaf(leaf);
+    }
+
     /// <summary>Undoes a bare placement when the body goes back into a host (the row became auto height, say).</summary>
     static void ReleaseBarePlacement(View body)
     {
         if (body.GetValue(CellPlacedProperty) is not true) return;
         body.ClearValue(CellPlacedProperty);
         body.Margin = default;
+        if (body is CdsText leaf)
+        {
+            leaf.PropertyChanged -= OnLeafPropertyChanged;
+            leaf.ClearValue(ColumnNameProperty);
+            leaf.ClearValue(SemanticProperties.DescriptionProperty);
+            return;
+        }
         CdsSemantics.SetGroupName(body, null);
     }
 

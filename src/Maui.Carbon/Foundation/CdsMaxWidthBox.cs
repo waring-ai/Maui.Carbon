@@ -20,7 +20,7 @@ internal static class MaxWidthModel
 /// (<c>&lt;cds:CdsMaxWidthBox MaxContentWidth="608"&gt;…&lt;/cds:CdsMaxWidthBox&gt;</c>).
 /// </summary>
 [ContentProperty(nameof(Content))]
-public sealed class CdsMaxWidthBox : Layout
+public sealed class CdsMaxWidthBox : Layout, ICdsFlatLayout
 {
     /// <summary>Bindable property for <see cref="MaxContentWidth"/>.</summary>
     public static readonly BindableProperty MaxContentWidthProperty = BindableProperty.Create(

@@ -105,12 +105,12 @@ public class LayoutConformanceTests
         var button = new CdsButton("Create cluster");
         _ = new CdsTheme { Theme = CdsThemeName.White, Body = button };
         var root = Private.Field<Grid>(button, "_root");
-        var layout = Private.Field<Grid>(button, "_layout");
+        var label = Private.Field<CdsText>(button, "_label");
         Assert.Equal(CdsPalettes.GetTokenColor(CdsThemeName.White, "button-primary"), root.BackgroundColor);
-        Assert.Same(root, layout.Parent);
-        Assert.Equal(new Thickness(1), layout.Margin);
-        Assert.True(layout.BackgroundColor is null || layout.BackgroundColor.Alpha == 0);
-        Assert.DoesNotContain(root.Children, c => c is Border);
+        // The label is the root's own child (no layout between), 1 further in than Carbon's 15pt padding.
+        Assert.Same(root, label.Parent);
+        Assert.Equal(16, label.Margin.Left);
+        Assert.DoesNotContain(root.Children, c => c is Border or Layout);
     }
 
     // ---- C-09: inline list boxes and selects hug their value ----
