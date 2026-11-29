@@ -89,6 +89,7 @@ internal static partial class DriveMode
             find <target>               list the matches
             state <target>              the match's state, bounds and the Carbon control around it
             dump [all] [depth=N] [<target>]  the visual tree (shown views only unless all)
+            hitmap <name> [step]        what the platform's hit test reaches at every step points of the window, to <name>.txt
             overlays                    the page's overlays
             wait <ms> | settle <ms>     pause, or set the pause after each action (default 300)
             quit
@@ -169,7 +170,7 @@ internal static partial class DriveMode
                 catch (Exception ex)
                 {
                     // Stop at the first failure: later commands (a screenshot of the opened menu) would mislead.
-                    output.Append("error: ").AppendLine(ex is DriveException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}");
+                    output.Append("error: ").AppendLine(ex is DriveException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}");
                     break;
                 }
             }
@@ -232,6 +233,7 @@ internal static partial class DriveMode
                 case "shot": return await ShotAsync(rest);
                 case "state": return State(rest);
                 case "dump": return Dump(rest);
+                case "hitmap": return HitMap(rest);
                 case "overlays": return Overlays();
                 case "quit": return Quit;
                 default: throw new DriveException($"unknown command '{verb}' (help lists them)");

@@ -10,7 +10,7 @@ namespace Maui.Carbon;
 public partial class CdsOverlayHost : Grid
 {
     /// <summary>The page template used by the implicit page style: a host around the page's content.</summary>
-    public static ControlTemplate PageTemplate { get; } = new(() => new CdsOverlayHost(new ContentPresenter()));
+    public static ControlTemplate PageTemplate { get; } = new(() => new CdsOverlayHost(new CdsPagePresenter()));
 
     // The layers over the page, bottom to top: docked non-modal panels, modals over their scrim, then the light-dismiss
     // catcher and the popups, so a menu, list box or tooltip opened from inside a modal or panel draws above it and a tap
@@ -21,19 +21,21 @@ public partial class CdsOverlayHost : Grid
     readonly View _content;
     readonly View?[] _layers = new View?[5];
     readonly List<CdsOverlay> _overlays = [];
-    readonly CdsScopeView _breakpointScope;
+    // The view around the page content (its presenter, or the content view of an explicit host), which carries the page's
+    // breakpoint and viewport width.
+    readonly View _breakpointScope;
     BoxView? _scrim;
 
     /// <summary>Creates a host. Put the page content in <see cref="Body"/>.</summary>
-    public CdsOverlayHost() : this(new ContentView())
+    public CdsOverlayHost() : this(new CdsScopeView())
     {
     }
 
     internal CdsOverlayHost(View content)
     {
         _content = content;
-        _breakpointScope = new CdsScopeView { Content = content };
-        Children.Add(_breakpointScope);
+        _breakpointScope = content;
+        Children.Add(content);
         SizeChanged += OnHostSizeChanged;
     }
 

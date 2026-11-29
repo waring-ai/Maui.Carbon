@@ -24,6 +24,23 @@ public class OverlayHostTests
     static readonly CdsKeyEventArgs Escape = new(CdsKey.Escape, false);
 
     [Fact]
+    public void The_page_templates_presenter_carries_the_page_breakpoint_with_no_view_around_it()
+    {
+        // Host > presenter > page content: the presenter is the scope, so the page sits one level less deep.
+        var host = (CdsOverlayHost)CdsOverlayHost.PageTemplate.CreateContent();
+        var presenter = Assert.IsType<CdsPagePresenter>(Assert.Single(host.Children));
+        var label = new Label();
+        presenter.Content = label;
+#pragma warning disable CS0618 // Layout(Rect) sets the size without a platform.
+        host.Layout(new Rect(0, 0, 1200, 800));
+#pragma warning restore CS0618
+
+        Assert.Same(presenter, label.Parent);
+        Assert.Equal(CdsBreakpointExtensions.FromWidth(1200), CdsContext.Find(label, CdsContextKeys.Breakpoint));
+        Assert.Equal(1200d, CdsContext.Find(label, CdsContextKeys.ViewportWidth));
+    }
+
+    [Fact]
     public void A_host_builds_its_overlay_layers_on_first_use_and_keeps_their_order()
     {
         // Most pages never open an overlay: a new host holds only the page.

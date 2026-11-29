@@ -12,8 +12,7 @@ public static partial class CdsGeometry
         double x = 0, y = 0;
         for (Element? e = element; e is not null && e != ancestor; e = e.Parent)
         {
-            // A flat chrome's children are arranged in its control's coordinates: count the chrome's offset once.
-            if (e is VisualElement ve && !(e != element && CdsControl.IsFlatPart(e)))
+            if (e is VisualElement ve)
             {
                 x += ve.X + ve.TranslationX;
                 y += ve.Y + ve.TranslationY;

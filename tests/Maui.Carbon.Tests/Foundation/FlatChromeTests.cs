@@ -39,7 +39,7 @@ public class FlatChromeTests
     }
 
     [Fact]
-    public void A_flat_chromes_children_are_arranged_in_the_controls_coordinates()
+    public void A_flat_chromes_children_are_arranged_in_its_coordinates_as_in_its_view()
     {
         var probe = new Probe { Padding = new Thickness(4, 2) };
         var row = new HorizontalStackLayout { Spacing = 8 };
@@ -52,10 +52,13 @@ public class FlatChromeTests
         var size = ((ICrossPlatformLayout)probe).CrossPlatformMeasure(400, double.PositiveInfinity);
         ((ICrossPlatformLayout)probe).CrossPlatformArrange(new Rect(Point.Zero, size));
 
-        // The chrome sits inside the padding; its children are placed where they appear in the control's view.
+        // The chrome sits inside the padding; its children's frames are in the chrome's coordinates, as MAUI gives them
+        // when the chrome has a view (their native views are placed at the chrome's offset in the control's view).
         Assert.Equal(new Rect(4, 2, 74, 18), row.Frame);
-        Assert.Equal(new Rect(4, 2, 16, 18), glyph.Frame);
-        Assert.Equal(new Rect(28, 2, 50, 18), label.Frame);
+        Assert.Equal(new Rect(0, 0, 16, 18), glyph.Frame);
+        Assert.Equal(new Rect(24, 0, 50, 18), label.Frame);
+        Assert.Equal(new Point(28, 2), CdsControl.OriginInControl(label));
+        Assert.Equal(new Rect(28, 2, 50, 18), CdsGeometry.GetBoundsRelativeTo(label, probe));
     }
 
     [Fact]
@@ -151,7 +154,7 @@ public class FlatChromeTests
         Assert.Equal(10, ((ICrossPlatformLayout)probe).CrossPlatformMeasure(400, double.PositiveInfinity).Width);
         ((ICrossPlatformLayout)probe).CrossPlatformArrange(new Rect(0, 0, 400, 10));
         Assert.Equal(new Rect(150, 0, 100, 10), stack.Frame);
-        Assert.Equal(new Rect(150, 0, 100, 10), child.Frame);
+        Assert.Equal(new Rect(0, 0, 100, 10), child.Frame);
     }
 
     [Fact]
@@ -257,10 +260,11 @@ public class FlatChromeTests
         Assert.Equal(new Size(30 + 16 + 2 + 4, 10 + 8 + 2 + 4), size);
         ((ICrossPlatformLayout)probe).CrossPlatformArrange(new Rect(Point.Zero, size));
 
-        // The border at its place in the control; its content inside the stroke and padding, in the control's coordinates.
+        // The border at its place in the control; its content inside the stroke and padding, each frame in its parent's
+        // coordinates as MAUI gives them.
         Assert.Equal(new Rect(2, 2, 48, 20), border.Frame);
-        Assert.Equal(new Rect(11, 7, 30, 10), row.Frame);
-        Assert.Equal(new Rect(11, 7, 30, 10), child.Frame);
+        Assert.Equal(new Rect(9, 5, 30, 10), row.Frame);
+        Assert.Equal(new Rect(0, 0, 30, 10), child.Frame);
         Assert.Equal(new Rect(11, 7, 30, 10), CdsGeometry.GetBoundsRelativeTo(child, probe));
     }
 

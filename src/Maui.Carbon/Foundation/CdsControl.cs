@@ -14,7 +14,7 @@ namespace Maui.Carbon;
 /// <see cref="CdsSemantics"/> instead. A control with nothing interactive inside keeps the name itself.
 /// </para>
 /// </summary>
-public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
+public abstract partial class CdsControl : ContentView, IView, ICrossPlatformLayout
 {
     static readonly BindableProperty ContextThemeProperty = BindableProperty.Create(
         "ContextTheme", typeof(CdsThemeName), typeof(CdsControl), CdsThemeName.White,
@@ -278,17 +278,8 @@ public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
     /// <summary>The flat chrome as set: <see cref="FlatChrome"/>, or the plain <see cref="Border"/> around it.</summary>
     internal View? FlatRoot => _flatChrome ? Content : null;
 
-    /// <summary>True for the flat chrome of a control, or the layout inside its flat border: views with no native view
-    /// whose children are placed in the control's coordinates.</summary>
-    internal static bool IsFlatPart(Element element) => element.Parent switch
-    {
-        CdsControl control => control.FlatRoot == element,
-        Border { Parent: CdsControl control } border => control.FlatRoot == border && border.Content == element,
-        _ => false,
-    };
-
     // Properties after which a flat chrome needs a native view of its own again (see DrawsNothing).
-    static readonly HashSet<string> NativeOnlyProperties =
+    internal static readonly HashSet<string> NativeOnlyProperties =
     [
         BackgroundProperty.PropertyName, BackgroundColorProperty.PropertyName, OpacityProperty.PropertyName, ClipProperty.PropertyName,
         ShadowProperty.PropertyName, IsVisibleProperty.PropertyName, InputTransparentProperty.PropertyName,
@@ -397,16 +388,19 @@ public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
             _flatMeasuredFor = frame.Size;
             MeasureFlatCore(chrome, frame.Width, frame.Height);
         }
+        // Frames are MAUI's, each in its parent's coordinates, as if the chrome had its view: the layout's view arranges its
+        // children in its own bounds. Their native views, hosted in the control's view, are then placed at the chrome's offset.
         if (chrome is not Border { Content: Layout content } border)
         {
-            ((ICrossPlatformLayout)chrome).CrossPlatformArrange(frame);
+            ((ICrossPlatformLayout)chrome).CrossPlatformArrange(new Rect(Point.Zero, frame.Size));
+            (Handler as ICdsFlatChromeHost)?.FlatChildrenArranged((Layout)chrome, frame.Location);
             return bounds.Size;
         }
 
         // As the border's view arranges its content (Border.CrossPlatformArrange: inside the stroke, then the padding), and
         // the content's view its children.
         var inset = border.Padding + border.StrokeThickness;
-        var contentFrame = FlatFrame(content, new Rect(frame.Left + inset.Left, frame.Top + inset.Top,
+        var contentFrame = FlatFrame(content, new Rect(inset.Left, inset.Top,
             Math.Max(0, frame.Width - inset.HorizontalThickness), Math.Max(0, frame.Height - inset.VerticalThickness)), _flatContentDesired);
         content.Frame = contentFrame;
         if (contentFrame.Size != _flatContentMeasuredFor)
@@ -414,7 +408,8 @@ public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
             _flatContentMeasuredFor = contentFrame.Size;
             ((ICrossPlatformLayout)content).CrossPlatformMeasure(contentFrame.Width, contentFrame.Height);
         }
-        ((ICrossPlatformLayout)content).CrossPlatformArrange(contentFrame);
+        ((ICrossPlatformLayout)content).CrossPlatformArrange(new Rect(Point.Zero, contentFrame.Size));
+        (Handler as ICdsFlatChromeHost)?.FlatChildrenArranged(content, frame.Location.Offset(contentFrame.X, contentFrame.Y));
         return bounds.Size;
     }
 
@@ -427,17 +422,8 @@ public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
         heightConstraint = IsSet(view.Height) ? view.Height : Math.Min(heightConstraint, view.MaximumHeight);
         measuredFor = new Size(widthConstraint, heightConstraint);
         var size = MeasureFlatCore(chrome, widthConstraint, heightConstraint);
-        return new Size(Resolve(size.Width, view.Width, view.MinimumWidth, view.MaximumWidth),
-            Resolve(size.Height, view.Height, view.MinimumHeight, view.MaximumHeight));
-
-        // As MAUI resolves it: comparisons, since an unset minimum is NaN.
-        static double Resolve(double measured, double explicitLength, double min, double max)
-        {
-            var length = IsSet(explicitLength) ? explicitLength : measured;
-            if (max < length) length = max;
-            if (min > length) length = min;
-            return length;
-        }
+        return new Size(ResolveLength(size.Width, view.Width, view.MinimumWidth, view.MaximumWidth),
+            ResolveLength(size.Height, view.Height, view.MinimumHeight, view.MaximumHeight));
     }
 
     // The view's own measure (its CrossPlatformMeasure): a layout's through its layout manager; a border's is its content's
@@ -488,6 +474,12 @@ public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
 
     void SetChromeCore(View chrome, bool flat)
     {
+        // The layouts the control builds are in its first chrome, made in its constructor before any app content exists.
+        if (!_ownLayoutsMarked)
+        {
+            _ownLayoutsMarked = true;
+            MarkOwnLayouts(chrome);
+        }
         if (Content is View previous) Watch(previous, false);
         if (_watchedContent is { } previousContent) Watch(previousContent, false);
         _watchedContent = null;
