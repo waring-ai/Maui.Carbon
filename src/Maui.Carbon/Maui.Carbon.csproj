@@ -61,6 +61,8 @@
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
+    <!-- Build settings for the apps that use the package (typed Objective-C call wrappers; see the file). -->
+    <None Include="buildTransitive\Waring.Maui.Carbon.targets" Pack="true" PackagePath="buildTransitive\" />
   </ItemGroup>
 
 </Project>

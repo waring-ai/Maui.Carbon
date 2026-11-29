@@ -1,0 +1,5 @@
+<Project>
+  <!-- The sample apps reference Maui.Carbon as a project, so NuGet does not import the package's build files: import
+       them here, as an app referencing the package gets them. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\src\Maui.Carbon\buildTransitive\Waring.Maui.Carbon.targets" />
+</Project>

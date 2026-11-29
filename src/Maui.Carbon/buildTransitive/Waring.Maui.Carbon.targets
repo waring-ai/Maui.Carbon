@@ -1,0 +1,31 @@
+<Project>
+  <!--
+    Typed Objective-C call wrappers (iOS and Mac Catalyst).
+
+    By default the Apple SDK sends every Objective-C call the bindings make (UIView.Superview, Bounds, SetNeedsLayout...)
+    through one generic trampoline, xamarin_dyn_objc_msgSend, which looks up the method's signature on every call to
+    size its argument frame. On CoreCLR that is unavoidable: Objective-C exception marshaling is always on and cannot be
+    disabled (MT185). The bundler option require-pinvoke-wrappers instead generates one native wrapper per signature,
+    with the same exception handling (@try / xamarin_process_nsexception), so the lookup goes away. The macios
+    maintainers recommend it (https://github.com/dotnet/macios/issues/14812: 20M Superview calls on Mac Catalyst took
+    31.69 s by default and 2.45 s with wrappers). In Relay it cut main-thread CPU by about a third. The cost is a larger
+    app: one native function per objc_msgSend signature used.
+
+    .NET 11's first SDKs generate wrappers without parameter names once the trimmer has removed them, which clang
+    rejects (https://github.com/dotnet/macios/issues/27371, fixed in dotnet/macios#27443). Keeping parameter names in
+    trimmed assemblies is the workaround from that issue.
+
+    On by default for apps that use the package; set CarbonTypedObjCWrappers to false to keep the SDK's default (for
+    example if a future SDK fails to compile the generated wrappers). NativeAOT builds get them too; that combination
+    has not been measured.
+  -->
+  <PropertyGroup>
+    <CarbonTypedObjCWrappers Condition="'$(CarbonTypedObjCWrappers)' == ''">true</CarbonTypedObjCWrappers>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(CarbonTypedObjCWrappers)' == 'true'
+                            And ('$(TargetPlatformIdentifier)' == 'ios' Or '$(TargetPlatformIdentifier)' == 'maccatalyst')">
+    <AppBundleExtraOptions>$(AppBundleExtraOptions) --require-pinvoke-wrappers=true</AppBundleExtraOptions>
+    <_ExtraTrimmerArgs>$(_ExtraTrimmerArgs) --keep-metadata parametername</_ExtraTrimmerArgs>
+  </PropertyGroup>
+</Project>

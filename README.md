@@ -82,6 +82,11 @@ login).
   rebuilds, activations, theme switches and loading-animation frames, each tagged with the control type. They cost one
   flag check until a `MeterListener`, `dotnet-counters monitor --counters Maui.Carbon` or OpenTelemetry listens.
   Optimized iOS, Mac Catalyst and Android builds trim metrics away unless the app sets `<MetricsSupport>true</MetricsSupport>`.
+- **Faster Objective-C calls**: on iOS and Mac Catalyst the package turns on the SDK's typed P/Invoke wrappers
+  (`--require-pinvoke-wrappers`) for your app, so binding calls skip the generic trampoline's per-call signature lookup
+  (about a third less main-thread time in the Relay sample, for about 72 KB more executable). Set
+  `<CarbonTypedObjCWrappers>false</CarbonTypedObjCWrappers>` to keep the SDK's default, for example if an SDK update
+  fails to compile the generated wrappers.
 - **Requirements**: .NET 11 with the MAUI workload (Microsoft.Maui.Controls 11.0.10 or later). On iOS/macOS 27 your
   app must adopt the UIScene lifecycle (see the gallery's `Platforms/*/Info.plist` and `SceneDelegate.cs`).
 
