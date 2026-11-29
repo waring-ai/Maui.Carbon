@@ -19,7 +19,7 @@ public class FlatChromeTests
 
     sealed class Probe : CdsControl
     {
-        public void Flat(Layout chrome) => SetChrome(chrome);
+        public void Flat(View chrome) => SetChrome(chrome);
 
         public void Native(View chrome) => SetNativeChrome(chrome);
     }
@@ -226,6 +226,104 @@ public class FlatChromeTests
         Assert.Equal(new Rect(28, 2, 50, 18), CdsGeometry.GetBoundsRelativeTo(label, probe));
         Assert.Equal(new Rect(4, 2, 74, 18), CdsGeometry.GetBoundsRelativeTo(row, probe));
     }
+    // ---- A plain border around a flat layout ----
+
+    static (Probe Probe, Border Border, HorizontalStackLayout Row, Fixed Child) FlatBorder()
+    {
+        var probe = new Probe { Padding = new Thickness(2) };
+        var child = new Fixed(30, 10);
+        var row = new HorizontalStackLayout { child };
+        var border = new Border
+        {
+            Padding = new Thickness(8, 4),
+            StrokeThickness = 1,
+            Stroke = new SolidColorBrush(Colors.Red),
+            HorizontalOptions = LayoutOptions.Start,
+            Content = row,
+        };
+        probe.Flat(border);
+        return (probe, border, row, child);
+    }
+
+    [Fact]
+    public void A_border_around_a_flat_layout_is_flat_too_and_measured_inside_its_stroke_and_padding()
+    {
+        var (probe, border, row, child) = FlatBorder();
+        Assert.Same(border, probe.FlatRoot);
+        Assert.Same(row, probe.FlatChrome);
+
+        // As Border.CrossPlatformMeasure: the content, plus padding and stroke on each side; then the control's padding.
+        var size = ((ICrossPlatformLayout)probe).CrossPlatformMeasure(400, double.PositiveInfinity);
+        Assert.Equal(new Size(30 + 16 + 2 + 4, 10 + 8 + 2 + 4), size);
+        ((ICrossPlatformLayout)probe).CrossPlatformArrange(new Rect(Point.Zero, size));
+
+        // The border at its place in the control; its content inside the stroke and padding, in the control's coordinates.
+        Assert.Equal(new Rect(2, 2, 48, 20), border.Frame);
+        Assert.Equal(new Rect(11, 7, 30, 10), row.Frame);
+        Assert.Equal(new Rect(11, 7, 30, 10), child.Frame);
+        Assert.Equal(new Rect(11, 7, 30, 10), CdsGeometry.GetBoundsRelativeTo(child, probe));
+    }
+
+    [Fact]
+    public void A_flat_borders_paint_and_tooltip_are_drawn_for_it_but_new_content_needs_its_view()
+    {
+        var (probe, border, row, _) = FlatBorder();
+        // The border layer paints any fill and stroke; the control's view shows the tooltip.
+        border.Background = new LinearGradientBrush([new GradientStop(Colors.Red, 0), new GradientStop(Colors.Blue, 1)]);
+        border.StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle { CornerRadius = 12 };
+        ToolTipProperties.SetText(border, "Bug");
+        Assert.Same(border, probe.FlatRoot);
+
+        border.Content = new Grid();
+        Assert.Null(probe.FlatRoot);
+    }
+
+    [Fact]
+    public void The_layout_in_a_flat_border_draws_nothing_of_its_own()
+    {
+        var (probe, _, row, _) = FlatBorder();
+        ToolTipProperties.SetText(row, "Inner");
+        Assert.Null(probe.FlatRoot);
+
+        var painted = new Probe();
+        painted.Flat(new Border { Content = new Grid { BackgroundColor = Colors.Red } });
+        Assert.Null(painted.FlatRoot);
+        var subclass = new Probe();
+        subclass.Flat(new DerivedBorder { Content = new Grid() });
+        Assert.Null(subclass.FlatRoot);
+    }
+
+    sealed class DerivedBorder : Border;
+
+    [Fact]
+    public void An_input_transparent_chrome_is_flat_under_an_input_transparent_control()
+    {
+        // An ancestor's cascade reaches the chrome too: the control's view stops input for it.
+        var host = new Grid { InputTransparent = true };
+        var probe = new Probe();
+        host.Add(probe);
+        var grid = new Grid { new Fixed(10, 10) };
+        probe.Flat(grid);
+        Assert.True(grid.InputTransparent);
+        Assert.Same(grid, probe.FlatChrome);
+
+        // A chrome input-transparent of its own needs its view once the control takes input again.
+        var own = new Probe { InputTransparent = true };
+        var sealedChrome = new Grid { InputTransparent = true };
+        own.Flat(sealedChrome);
+        Assert.Same(sealedChrome, own.FlatChrome);
+        own.InputTransparent = false;
+        Assert.Null(own.FlatChrome);
+    }
+
+    [Fact]
+    public void Tags_draw_their_pill_on_the_controls_view()
+    {
+        var tag = new CdsTag("Bug", CdsTagType.Red) { Icon = CdsIconName.Time };
+        Assert.IsType<Border>(tag.FlatRoot);
+        Assert.IsType<HorizontalStackLayout>(tag.FlatChrome);
+    }
+
 
     [Fact]
     public void Charts_keep_a_native_root()

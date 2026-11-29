@@ -301,17 +301,17 @@ public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
         FlyoutBase.ContextFlyoutProperty.PropertyName, CdsSemantics.GroupNameProperty.PropertyName, CdsSemantics.GroupHintProperty.PropertyName,
     ];
 
-    static bool CanBeFlat(View chrome)
+    bool CanBeFlat(View chrome)
     {
 #if ANDROID || WINDOWS
         return false;
 #else
         return chrome switch
         {
-            Layout layout => IsFlatLayout(layout) && DrawsNothing(layout, root: true),
+            Layout layout => IsFlatLayout(layout) && DrawsNothing(layout, root: true, InputTransparent),
             // A plain border around such a layout: the control's view draws the border with MAUI's own border layer.
             Border border => border.GetType() == typeof(Border) && border.Content is Layout content && IsFlatLayout(content)
-                && DrawsNothing(border, root: true) && DrawsNothing(content, root: false),
+                && DrawsNothing(border, root: true, InputTransparent) && DrawsNothing(content, root: false, InputTransparent),
             _ => false,
         };
 #endif
@@ -324,13 +324,15 @@ public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
     // True when nothing of the view's own needs a native view: it is visible and has no paint the control's view cannot
     // draw for it (a chrome layout's solid background, any fill and stroke of a border; none for the layout in a border),
     // and no transform, clip, hit testing, gestures or semantics of its own. The chrome's tooltip is the control view's
-    // (unless the control has its own). Its size and alignment are the control's to apply (FlatFrame).
-    static bool DrawsNothing(View chrome, bool root) =>
+    // (unless the control has its own). Input transparency is the control view's to apply when the control is
+    // input-transparent itself (as when an ancestor cascades it, which MAUI coerces onto the chrome too). Its size and
+    // alignment are the control's to apply (FlatFrame).
+    static bool DrawsNothing(View chrome, bool root, bool controlInputTransparent) =>
         (chrome is Border
             || (root ? Brush.IsNullOrEmpty(chrome.Background) || chrome.Background is SolidColorBrush
                 : Brush.IsNullOrEmpty(chrome.Background) && chrome.BackgroundColor is null))
         && chrome.Opacity == 1 && chrome.Clip is null && chrome.Shadow is null && chrome.GestureRecognizers.Count == 0
-        && chrome.IsVisible && !chrome.InputTransparent && chrome is not Layout { IsClippedToBounds: true }
+        && chrome.IsVisible && (!chrome.InputTransparent || controlInputTransparent) && chrome is not Layout { IsClippedToBounds: true }
         && chrome.TranslationX == 0 && chrome.TranslationY == 0 && chrome.Scale == 1 && chrome.ScaleX == 1 && chrome.ScaleY == 1
         && chrome.Rotation == 0 && chrome.RotationX == 0 && chrome.RotationY == 0
         && chrome.AutomationId is null && SemanticProperties.GetDescription(chrome) is null && SemanticProperties.GetHint(chrome) is null
@@ -358,7 +360,8 @@ public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
     }
 
     bool FlatDrawsNothing() => FlatRoot is not { } root
-        || (DrawsNothing(root, root: true) && (FlatChrome is not { } content || content == root || DrawsNothing(content, root: false)));
+        || (DrawsNothing(root, root: true, InputTransparent)
+            && (FlatChrome is not { } content || content == root || DrawsNothing(content, root: false, InputTransparent)));
 
     // MAUI measures and arranges a layout through its handler: a handler-less layout measures as zero, its desired size
     // stays zero, and its own view arranges its children. A flat chrome hosted by the control's view (CdsControlHandler)
@@ -722,6 +725,11 @@ public abstract class CdsControl : ContentView, IView, ICrossPlatformLayout
         else if (propertyName == SemanticProperties.DescriptionProperty.PropertyName || propertyName == SemanticProperties.HintProperty.PropertyName)
         {
             UpdateSemanticForwarding();
+        }
+        else if (propertyName == InputTransparentProperty.PropertyName)
+        {
+            // An input-transparent chrome stays flat only under an input-transparent control (see DrawsNothing).
+            if (_flatChrome && !FlatDrawsNothing()) EndFlatChrome();
         }
         else if (propertyName == ContentProperty.PropertyName && !_settingChrome)
         {
