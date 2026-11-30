@@ -44,6 +44,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Maui.Carbon\Maui.Carbon.csproj" />
+    <ProjectReference Include="..\..\src\Maui.Carbon.Drive\Maui.Carbon.Drive.csproj" />
     <ProjectReference Include="..\Maui.Carbon.Relay.Core\Maui.Carbon.Relay.Core.csproj" />
   </ItemGroup>
 

@@ -43,6 +43,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Maui.Carbon\Maui.Carbon.csproj" />
+    <ProjectReference Include="..\..\src\Maui.Carbon.Drive\Maui.Carbon.Drive.csproj" />
   </ItemGroup>
 
   <!-- The walk and drive engines (tools/profile-*.sh, tools/*-drive.sh), shared by the sample apps. -->

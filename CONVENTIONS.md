@@ -193,7 +193,8 @@ public CdsButtonKind Kind
 - A transient state during setup can build a part (a number input is out of range until its `Max` is set). A control
   that knows it drops such parts before its native views exist: `CdsFieldChrome` releases a hidden status icon and an
   inactive ring in `OnHandlerChanging` (`CdsPart.ReleaseHidden`, `CdsFocusRingSlot.ReleaseInactive`).
-- `tools/gallery-drive.sh` drives a running gallery (`tools/relay-drive.sh` Relay): `dump @Type [n]` marks hidden views
+- `tools/gallery-drive.sh` drives a running gallery (`tools/relay-drive.sh` Relay) through drive mode, which is the
+  `Waring.Maui.Carbon.Drive` package (`src/Maui.Carbon.Drive`, public API: change it as a package API): `dump @Type [n]` marks hidden views
   `(hidden)`, which finds what a control keeps in the tree without showing it; `shot` checks the result.
   `tools/profile-relay.sh` is the gallery walk for Relay: an app's own screens show costs the gallery's one-control pages
   do not (a whole frame built at sign-in, panels built before they open).

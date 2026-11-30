@@ -4,6 +4,7 @@
     "projects": [
       "samples/Maui.Carbon.Gallery/Maui.Carbon.Gallery.csproj",
       "src/Maui.Carbon/Maui.Carbon.csproj",
+      "src/Maui.Carbon.Drive/Maui.Carbon.Drive.csproj",
       "tests/Maui.Carbon.Tests/Maui.Carbon.Tests.csproj",
       "tools/Maui.Carbon.Generator/Maui.Carbon.Generator.csproj"
     ]

@@ -5,7 +5,7 @@ description: Build .NET MAUI interfaces with Maui.Carbon (Waring.Maui.Carbon), t
 
 # Maui.Carbon
 
-This skill covers what the library offers and how to use it; the **maui-carbon-design** skill covers how to design a Carbon screen. Load both when designing and building a new screen. All public controls use the `Cds` prefix and the `Maui.Carbon` namespace. The NuGet package ID is `Waring.Maui.Carbon`.
+This skill covers what the library offers and how to use it; the **maui-carbon-design** skill covers how to design a Carbon screen. Load both when designing and building a new screen. To check a screen in the running app (tap through it, take screenshots), use the **maui-carbon-drive** skill. All public controls use the `Cds` prefix and the `Maui.Carbon` namespace. The NuGet package ID is `Waring.Maui.Carbon`.
 
 ## Find the right API
 

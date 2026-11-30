@@ -1,4 +1,4 @@
-using Maui.Carbon.Samples.Diagnostics;
+using Maui.Carbon.Drive;
 
 namespace Maui.Carbon.Gallery.Infrastructure;
 

@@ -2,73 +2,77 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
-using System.Text.RegularExpressions;
 
-namespace Maui.Carbon.Samples.Diagnostics;
-
-/// <summary>What drive mode needs from an app: its pages, how to open one, and any commands of its own.</summary>
-internal interface IDriveApp
-{
-    /// <summary>The page commands act on (null: the window's page).</summary>
-    Page? CurrentPage { get; }
-
-    /// <summary>Views outside the page that targets also match (the gallery's side nav), after the page.</summary>
-    IEnumerable<Element> ExtraRoots { get; }
-
-    /// <summary>The app's lines for <c>help</c>, after <c>open</c> and <c>pages</c>.</summary>
-    string Help { get; }
-
-    /// <summary>The pages <c>open</c> takes, one per line, those containing <paramref name="filter"/> when it is not empty.</summary>
-    string Pages(string filter);
-
-    /// <summary>Opens a page (throws <see cref="DriveException"/> when there is none) and says which.</summary>
-    Task<string> OpenAsync(string name);
-
-    /// <summary>Runs one of the app's own commands, or returns null when <paramref name="verb"/> is not one.</summary>
-    Task<string?> TryExecuteAsync(string verb, string rest);
-}
-
-/// <summary>A command that cannot run: its message is the whole answer.</summary>
-internal sealed class DriveException(string message) : Exception(message);
+namespace Maui.Carbon.Drive;
 
 /// <summary>
-/// Drive mode, for checking a change by hand from a script, shared by the gallery and Relay: launch with
-/// <c>--drive &lt;dir&gt;</c> or CARBON_DRIVE_DIR (tools/gallery-drive.sh and tools/relay-drive.sh do this). The app stays open and runs the commands written to <c>&lt;dir&gt;/in/*.cmd</c>, one
-/// per line, writing what each did to <c>&lt;dir&gt;/out/&lt;same name&gt;.txt</c> and screenshots to <c>&lt;dir&gt;/shots</c>.
+/// Drive mode: lets a script or an agent operate a running app and see the result. Launched with
+/// <c>--drive &lt;dir&gt;</c> or with <see cref="DirectoryVariable"/> set, the app stays open and runs the commands written to
+/// <c>&lt;dir&gt;/in/*.cmd</c>, one per line, writing what each did to <c>&lt;dir&gt;/out/&lt;same name&gt;.txt</c> and screenshots
+/// to <c>&lt;dir&gt;/shots</c>. <c>&lt;dir&gt;/ready</c> holds the process id while the app reads commands.
 /// </summary>
 /// <remarks>
 /// <para>Commands act on the views themselves, so they need no screen recording or accessibility permission and work
 /// while the window is in the background: a tap activates the control's hit target as the platform does, a hover sets
 /// the control's hover state, focus and Tab set Carbon's keyboard focus, and keys go through the page's Carbon key router.
 /// What the platform does on its own (the native focus engine's Tab order, text editing inside a native input) is
-/// approximated; <c>help</c> lists the commands.</para>
+/// approximated; the <c>help</c> command lists the commands.</para>
 /// <para>A target is <c>@Type</c> (the type or a base type), <c>#AutomationId</c> and/or text (exact, else contained;
 /// labels, buttons, inputs, placeholders and semantic descriptions), then an optional <c>[n]</c> for the nth match. Only
 /// shown views match. A tap or hover on text acts on the Carbon control around it.</para>
+/// <para>Anyone who can start the app with the argument or the variable can operate it, so attach drive mode in debug
+/// builds only (<c>#if DEBUG</c>).</para>
 /// </remarks>
-internal static partial class DriveMode
+public static partial class DriveMode
 {
-    public static void AttachIfRequested(Window window, IDriveApp app)
+    /// <summary>The command-line argument that turns drive mode on; the directory follows it.</summary>
+    public const string Argument = "--drive";
+
+    /// <summary>The environment variable that turns drive mode on when <see cref="Argument"/> is not given: the directory.</summary>
+    public const string DirectoryVariable = "CARBON_DRIVE_DIR";
+
+    /// <summary>
+    /// The directory drive mode was asked for (the value after <see cref="Argument"/>, else <see cref="DirectoryVariable"/>),
+    /// or null when the app was launched normally. Lets an app skip work that would disturb a driven session.
+    /// </summary>
+    public static string? RequestedDirectory
     {
-        var args = Environment.GetCommandLineArgs();
-        var i = Array.IndexOf(args, "--drive");
-        var dir = i >= 0 && i + 1 < args.Length ? args[i + 1] : Environment.GetEnvironmentVariable("CARBON_DRIVE_DIR");
-        if (string.IsNullOrEmpty(dir)) return;
-        var driver = new Driver(window, app, Path.GetFullPath(dir));
-        // As in SnapshotRunner: launched from a shell the window may never activate, so also start from timers.
+        get
+        {
+            var args = Environment.GetCommandLineArgs();
+            var i = Array.IndexOf(args, Argument);
+            var dir = i >= 0 && i + 1 < args.Length ? args[i + 1] : Environment.GetEnvironmentVariable(DirectoryVariable);
+            return string.IsNullOrEmpty(dir) ? null : dir;
+        }
+    }
+
+    /// <summary>
+    /// Starts drive mode for <paramref name="window"/> when the app was launched with <see cref="Argument"/> or
+    /// <see cref="DirectoryVariable"/>; otherwise does nothing. Call it once per window, from
+    /// <c>Application.CreateWindow</c>.
+    /// </summary>
+    /// <returns>Whether drive mode was started.</returns>
+    public static bool AttachIfRequested(Window window, IDriveApp app)
+    {
+        if (RequestedDirectory is not { } dir) return false;
+        Attach(window, app, dir);
+        return true;
+    }
+
+    /// <summary>Starts drive mode for <paramref name="window"/>, reading commands from <paramref name="directory"/>.</summary>
+    public static void Attach(Window window, IDriveApp app, string directory)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentException.ThrowIfNullOrEmpty(directory);
+        var driver = new Driver(window, app, Path.GetFullPath(directory));
+        // Launched from a shell the window may never activate, so also start from timers.
         window.Created += (_, _) => window.Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(1), driver.Start);
         window.Activated += (_, _) => driver.Start();
         Application.Current?.Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(3), driver.Start);
     }
 
-    sealed record Target(string? Type, string? Id, string? Text, int Index)
-    {
-        public override string ToString() =>
-            string.Join(' ', new[] { Type is null ? null : "@" + Type, Id is null ? null : "#" + Id, Text is null ? null : '"' + Text + '"' }
-                .Where(s => s is not null)) + (Index > 1 ? $" [{Index}]" : "");
-    }
-
-    sealed partial class Driver(Window window, IDriveApp app, string dir)
+    private sealed partial class Driver(Window window, IDriveApp app, string dir)
     {
         // Returned by the quit command; no command prints it.
         const string Quit = "<<quit>>";
@@ -258,32 +262,6 @@ internal static partial class DriveMode
 
         // ---- targets ----
 
-        [GeneratedRegex(@"\[(\d+)\]\s*$")]
-        private static partial Regex IndexSuffix();
-
-        static Target Parse(string spec)
-        {
-            var s = spec.Trim();
-            var index = 1;
-            if (IndexSuffix().Match(s) is { Success: true } m)
-            {
-                index = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-                s = s[..m.Index].Trim();
-            }
-            string? type = null, id = null;
-            while (s.Length > 1 && s[0] is '@' or '#')
-            {
-                var end = s.IndexOf(' ', StringComparison.Ordinal);
-                var token = end < 0 ? s : s[..end];
-                s = end < 0 ? "" : s[(end + 1)..].Trim();
-                if (token[0] == '@') type = token[1..];
-                else id = token[1..];
-            }
-            if (s.Length >= 2 && s[0] == '"' && s[^1] == '"') s = s[1..^1];
-            var target = new Target(type, id, s.Length > 0 ? s : null, index);
-            return target.Type is null && target.Id is null && target.Text is null ? throw new DriveException("no target given") : target;
-        }
-
         // The page first, then the rest of the window (the gallery's side nav).
         IEnumerable<Element> Roots()
         {
@@ -322,7 +300,7 @@ internal static partial class DriveMode
             if (e is VisualElement ve && SemanticProperties.GetDescription(ve) is { Length: > 0 } d) yield return d;
         }
 
-        List<Element> Matches(Target t)
+        List<Element> Matches(DriveTarget t)
         {
             foreach (var root in Roots())
             {
@@ -342,7 +320,7 @@ internal static partial class DriveMode
 
         Element Resolve(string spec)
         {
-            var t = Parse(spec);
+            var t = DriveTarget.Parse(spec);
             var matches = Matches(t);
             if (matches.Count == 0) throw new DriveException($"nothing shown matches {t}");
             if (t.Index > matches.Count) throw new DriveException($"{t} has {matches.Count} match(es)");
@@ -665,7 +643,7 @@ internal static partial class DriveMode
 
         string Find(string spec)
         {
-            var t = Parse(spec);
+            var t = DriveTarget.Parse(spec);
             var matches = Matches(t);
             if (matches.Count == 0) return $"no shown view matches {t}";
             return string.Join('\n', matches.Take(50).Select((e, i) => $"[{i + 1}] {Describe(e)}{Around(e)}{Flags(e)}"))

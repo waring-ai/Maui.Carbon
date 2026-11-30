@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Maui.Carbon\Maui.Carbon.csproj" />
+    <ProjectReference Include="..\..\src\Maui.Carbon.Drive\Maui.Carbon.Drive.csproj" />
     <ProjectReference Include="..\..\tools\Maui.Carbon.Generator\Maui.Carbon.Generator.csproj" />
   </ItemGroup>
 

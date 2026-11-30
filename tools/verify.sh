@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds and tests Maui.Carbon the way CI does, on a Mac without Android SDK / Windows.
-#   tools/verify.sh               library (net11.0 + maccatalyst) + compile-only android/windows + tests
+#   tools/verify.sh               libraries (net11.0 + maccatalyst + ios) + compile-only android/windows + tests
 #   tools/verify.sh --fast        library net11.0 + tests only (inner loop)
-#   tools/verify.sh --samples     also build the sample apps (gallery and Relay) for Mac Catalyst (--gallery is an alias)
+#   tools/verify.sh --samples     also build the sample apps (Gallery, Relay and Daylight) for Mac Catalyst (--gallery is an alias)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,12 +28,19 @@ dotnet run --project tools/Maui.Carbon.Generator -p:UseSharedCompilation=false -
 step "library net11.0"
 dotnet build src/Maui.Carbon -f net11.0 "${FLAGS[@]}"
 
+step "drive library net11.0"
+dotnet build src/Maui.Carbon.Drive -f net11.0 "${FLAGS[@]}"
+
 if [[ $FAST == 0 ]]; then
   step "library net11.0-maccatalyst"
   dotnet build src/Maui.Carbon -f net11.0-maccatalyst "${FLAGS[@]}"
 
   step "library net11.0-ios"
   dotnet build src/Maui.Carbon -f net11.0-ios "${FLAGS[@]}"
+
+  step "drive library net11.0-maccatalyst and net11.0-ios"
+  dotnet build src/Maui.Carbon.Drive -f net11.0-maccatalyst "${FLAGS[@]}"
+  dotnet build src/Maui.Carbon.Drive -f net11.0-ios "${FLAGS[@]}"
 
   step "Apple platform code is compiled in"
   for tf in net11.0-maccatalyst net11.0-ios; do
@@ -52,10 +59,15 @@ if [[ $FAST == 0 ]]; then
 
   step "library net11.0-windows (compile only)"
   dotnet build src/Maui.Carbon -t:Compile -f net11.0-windows10.0.19041.0 -p:CarbonIsWindows=true -p:EnableWindowsTargeting=true "${FLAGS[@]}"
+
+  # Drive's Windows build needs Maui.Carbon's full Windows build (PRI tooling), which only runs on Windows: CI builds it.
 fi
 
 step "tests"
 dotnet test tests/Maui.Carbon.Tests "${FLAGS[@]}"
+
+step "Daylight simulation tests"
+dotnet test tests/Maui.Carbon.Daylight.Tests "${FLAGS[@]}"
 
 step "Relay sample tests"
 dotnet test tests/Maui.Carbon.Relay.Tests "${FLAGS[@]}"
@@ -63,6 +75,9 @@ dotnet test tests/Maui.Carbon.Relay.Tests "${FLAGS[@]}"
 if [[ $SAMPLES == 1 ]]; then
   step "gallery net11.0-maccatalyst"
   dotnet build samples/Maui.Carbon.Gallery -f net11.0-maccatalyst -r maccatalyst-arm64 "${FLAGS[@]}"
+
+  step "Daylight net11.0-maccatalyst"
+  dotnet build samples/Maui.Carbon.Daylight -f net11.0-maccatalyst -r maccatalyst-arm64 "${FLAGS[@]}"
 
   step "Relay net11.0-maccatalyst"
   dotnet build samples/Maui.Carbon.Relay -f net11.0-maccatalyst -r maccatalyst-arm64 "${FLAGS[@]}"

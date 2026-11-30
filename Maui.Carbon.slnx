@@ -1,13 +1,17 @@
 <Solution>
   <Folder Name="/samples/">
+    <Project Path="samples/Maui.Carbon.Daylight.Core/Maui.Carbon.Daylight.Core.csproj" />
+    <Project Path="samples/Maui.Carbon.Daylight/Maui.Carbon.Daylight.csproj" />
     <Project Path="samples/Maui.Carbon.Gallery/Maui.Carbon.Gallery.csproj" />
     <Project Path="samples/Maui.Carbon.Relay.Core/Maui.Carbon.Relay.Core.csproj" />
     <Project Path="samples/Maui.Carbon.Relay/Maui.Carbon.Relay.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Maui.Carbon/Maui.Carbon.csproj" />
+    <Project Path="src/Maui.Carbon.Drive/Maui.Carbon.Drive.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Maui.Carbon.Daylight.Tests/Maui.Carbon.Daylight.Tests.csproj" />
     <Project Path="tests/Maui.Carbon.Relay.Tests/Maui.Carbon.Relay.Tests.csproj" />
     <Project Path="tests/Maui.Carbon.Tests/Maui.Carbon.Tests.csproj" />
   </Folder>

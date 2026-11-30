@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Text;
 
-namespace Maui.Carbon.Samples.Diagnostics;
+namespace Maui.Carbon.Drive;
 
-internal static partial class DriveMode
+public static partial class DriveMode
 {
-    sealed partial class Driver
+    private sealed partial class Driver
     {
         // The platform's own hit test (UIWindow.HitTest, as a click or hover runs it) at every step points of the window,
         // each point named by the element it reaches: its path of types and child indexes from the window's page. Layouts

@@ -44,6 +44,10 @@ A page:
 </ContentPage>
 ```
 
+To let a script or an agent operate the running app and take screenshots (debug builds), add
+`Waring.Maui.Carbon.Drive` and call `DriveMode.AttachIfRequested(window, app)` where the window is created; see
+[its README](src/Maui.Carbon.Drive/README.md) and the `maui-carbon-drive` skill.
+
 ## Components
 
 Every public control is prefixed `Cds` (`CdsButton`, `CdsDataTable`) and lives in the `Maui.Carbon` namespace
@@ -122,6 +126,7 @@ login).
 |---|---|
 | `src/Maui.Carbon` | the library (NuGet package) |
 | `samples/Maui.Carbon.Gallery` | the gallery app: every component in every theme, plus Carbon's patterns |
+| `samples/Maui.Carbon.Daylight` | Daylight Energy, a live solar portfolio with six operator views, linked equipment telemetry and shift reports, plus a six-screen stress lab that pushes the framework to its limits |
 | `samples/Maui.Carbon.Relay` | Relay, a mock project and issue tracker: a whole app on `CdsUIShell` with MVVM (CommunityToolkit.Mvvm), DI and an in-memory backend |
 | `samples/Maui.Carbon.Relay.Core` | Relay's models, mock services and view models (plain `net11.0`, no MAUI) |
 | `tests/Maui.Carbon.Relay.Tests` | unit tests for Relay's logic and view models |
@@ -130,8 +135,26 @@ login).
 | `design/carbon` | the Carbon design-system snapshot this port is built from |
 | `CONVENTIONS.md` | how components are built |
 
-Build and test: `tools/verify.sh` (add `--samples` to build the gallery and Relay; `--fast` for the inner loop).
+Build and test: `tools/verify.sh` (add `--samples` to build Gallery, Relay and Daylight; `--fast` for the inner loop).
 Run the gallery: `dotnet build samples/Maui.Carbon.Gallery -t:Run -f net11.0-maccatalyst -r maccatalyst-arm64`.
+On a Mac with only the Mac Catalyst workload installed, set `<CarbonIncludeIos>false</CarbonIncludeIos>` in a property group in the repository root’s `Directory.Build.local.props`.
+Run Daylight Energy with `dotnet run --project samples/Maui.Carbon.Daylight -f net11.0-maccatalyst`. Each foreground second advances the local simulation by one minute across 48 sites, 384 arrays and 3,072 inverters. A site directory row updates in place while its position stays stable until you reapply sorting or filters. Open Harbour Atlantic to investigate inverter A1.1, acknowledge its derating, compare it with a peer and publish a handover. The simulation starts fresh in each window.
+
+For the sustained UI exercise, run `tools/daylight-exercise.sh`. It builds Release, cycles through the six screens at two window sizes for 30 minutes, and writes screenshots and telemetry under `out/daylight-exercise`. Set `DAYLIGHT_EXERCISE_SECONDS=20` for a smoke run.
+
+Daylight's stress lab, below a divider in the side nav, loads each part of the framework far past a normal screen. Every screen runs live from the same simulation:
+
+| Screen | What it pushes |
+|---|---|
+| Inverter matrix | one virtualized `CdsDataTable` of all 3,072 inverters, sortable, searchable, selectable and expandable, with indicator, progress-bar and sparkline cells that rebind every simulated minute |
+| Telemetry wall | 31 live charts, every chart family including maps, network, alluvial, parallel coordinates and a 48-series line chart, at a selectable refresh rate, with a toggle for every loading skeleton at once |
+| Array mosaic | up to 384 live clickable tiles with indicators, progress bars and sparklines on the 2x grid, rebuilt on each density change, optionally in four nested theme zones, with an app-wide theme cycle |
+| Dispatch planner | a long form with every Carbon input kind, a crew roster that grows 100 rows at a time, validation on submit, a confirmation modal and dispatched orders in an accordion |
+| Alarm console | an alarm storm of up to ten times the usual rate, feeding a live table, a 48-item accordion, a scrolling log, actionable notifications, toasts (including a burst of 25) and the header's notifications panel |
+| Framework telemetry | the `Maui.Carbon` meter read live: draws, measures, arranges and rebuilds per second and per component, theme switch times, heap, GC and the simulation tick |
+
+Set `DAYLIGHT_ROUTE` to a screen's position in the side nav (0 to 11; 6 to 11 are the stress lab) to open it at launch. The exercise drives these screens too and asserts that each one kept up. Alongside `telemetry.csv` it writes `stress.csv`, which has one row per stress action. Each row gives the action's time on the UI thread, the draws, measures, arranges and rebuilds it caused, and its most expensive components.
+
 Run Relay: `dotnet build samples/Maui.Carbon.Relay -t:Run -f net11.0-maccatalyst -r maccatalyst-arm64` (sign in as
 `maya.chen@relay.dev` with any password of 6+ characters). Relay writes a Serilog text log, `relay-<date>.log`, to
 `Logs/<app id>` under its app data directory (on Mac Catalyst `~/Library/Logs/ai.waring.mauicarbon.relay`), or to
@@ -150,8 +173,8 @@ Profile every gallery page: `tools/profile-gallery.sh` walks the sidebar under d
 (`--profiler sampling|memory`) currently lose the Mac Catalyst app right after start-up and collect nothing.
 `tools/profile-relay.sh` walks Relay the same way (same options and report): sign-in, every screen, then the header
 panels and modals (`--category Screens|Overlays`); `--passes 2` shows what revisiting a kept screen costs.
-Both build Mac Catalyst only, so they need no iOS workload; the walk and drive engines both apps compile are in
-`samples/Shared/Diagnostics`.
+Both build Mac Catalyst only, so they need no iOS workload; the walk engine both apps compile is in
+`samples/Shared/Diagnostics`, and drive mode is the `Waring.Maui.Carbon.Drive` package (`src/Maui.Carbon.Drive`).
 Exercise Relay to catch framework faults (every screen, state, theme and window size; layout overflow, contrast, leaks,
 UI hangs, crashes, every logged warning attributed to the step that caused it, and a "Carbon metrics" section naming the
 components that draw, lay out, re-apply visuals or rebuild the most and what keeps drawing on a settled screen):
@@ -162,7 +185,7 @@ After updating `design/carbon/tokens.json` or the icons, regenerate with
 
 ## Agent skills
 
-Two skills ship with the repository:
+Three skills ship with the repository:
 
 - [Maui.Carbon](skills/maui-carbon/SKILL.md) (`maui-carbon`) covers using the library: setup, the
   [component catalog](skills/maui-carbon/references/components.md) with source and gallery paths,
@@ -170,8 +193,11 @@ Two skills ship with the repository:
 - [Maui.Carbon design](skills/maui-carbon-design/SKILL.md) (`maui-carbon-design`) covers designing with Carbon:
   a workflow for new screens, foundations (layers, color, type, spacing, grid, motion) in Maui.Carbon terms, choosing
   components by need, patterns, content, accessibility, data visualization and a review checklist.
+- [Maui.Carbon drive](skills/maui-carbon-drive/SKILL.md) (`maui-carbon-drive`) covers operating a running app from the
+  shell with drive mode (the `Waring.Maui.Carbon.Drive` package): launching it, tapping, typing, inspecting the visual
+  tree and taking screenshots, with a client script (`scripts/drive.sh`) and how to add drive mode to an app.
 
-To use them with Codex, copy `skills/maui-carbon` and `skills/maui-carbon-design` into `.agents/skills/` in your
-consuming project (or your user-level skills directory). Copy the whole folders, including `references`. The skills are written for apps that reference the NuGet package:
+To use them with Codex, copy `skills/maui-carbon`, `skills/maui-carbon-design` and `skills/maui-carbon-drive` into `.agents/skills/` in your
+consuming project (or your user-level skills directory). Copy the whole folders, including `references` and `scripts`. The skills are written for apps that reference the NuGet package:
 they look members up in the package's XML documentation and read examples from this repository at the matching tag.
 You can also read the skills directly here.
