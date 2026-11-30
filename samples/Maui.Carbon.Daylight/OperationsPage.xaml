@@ -1,0 +1,65 @@
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:cds="https://github.com/waring-ai/Maui.Carbon"
+             x:Class="Maui.Carbon.Daylight.OperationsPage" BackgroundColor="{DynamicResource CdsBackground}">
+    <Grid>
+        <cds:CdsDeck x:Name="Modes">
+            <cds:CdsUIShell x:Name="AppShell">
+                <cds:CdsUIShell.Header>
+                    <cds:CdsHeader Label="Daylight Energy">
+                        <cds:CdsHeaderMenuButton IsCollapsible="True" />
+                        <cds:CdsHeaderName Prefix="Daylight" Text="Energy" />
+                        <cds:CdsHeaderGlobalBar>
+                            <cds:CdsHeaderGlobalAction x:Name="ThemeAction" Icon="SettingsAdjust" Label="Switch theme" />
+                            <Grid>
+                                <cds:CdsHeaderGlobalAction x:Name="AlarmAction" Icon="Notification" Label="Alarms" />
+                                <cds:CdsBadgeIndicator x:Name="AlarmBadge" IsVisible="False" InputTransparent="True" />
+                            </Grid>
+                        </cds:CdsHeaderGlobalBar>
+                    </cds:CdsHeader>
+                </cds:CdsUIShell.Header>
+                <cds:CdsUIShell.SideNav>
+                    <cds:CdsSideNav x:Name="Nav" Label="Portfolio navigation">
+                        <cds:CdsSideNavItems>
+                            <cds:CdsSideNavLink x:Name="Nav0" Text="Fleet overview" Icon="Dashboard" />
+                            <cds:CdsSideNavLink x:Name="Nav1" Text="Site directory" Icon="Catalog" />
+                            <cds:CdsSideNavLink x:Name="Nav2" Text="Site workspace" Icon="Folder" />
+                            <cds:CdsSideNavLink x:Name="Nav3" Text="Analysis studio" Icon="Analytics" />
+                            <cds:CdsSideNavLink x:Name="Nav4" Text="Live wallboard" Icon="Dashboard" />
+                            <cds:CdsSideNavLink x:Name="Nav5" Text="Shift reports" Icon="Report" />
+                            <cds:CdsSideNavDivider />
+                            <cds:CdsSideNavLink x:Name="Nav6" Text="Inverter matrix" Icon="VirtualMachine" />
+                            <cds:CdsSideNavLink x:Name="Nav7" Text="Telemetry wall" Icon="Activity" />
+                            <cds:CdsSideNavLink x:Name="Nav8" Text="Array mosaic" Icon="Plan" />
+                            <cds:CdsSideNavLink x:Name="Nav9" Text="Dispatch planner" Icon="Calendar" />
+                            <cds:CdsSideNavLink x:Name="Nav10" Text="Alarm console" Icon="WarningAlt" />
+                            <cds:CdsSideNavLink x:Name="Nav11" Text="Framework telemetry" Icon="Time" />
+                        </cds:CdsSideNavItems>
+                    </cds:CdsSideNav>
+                </cds:CdsUIShell.SideNav>
+                <cds:CdsDeck x:Name="Screens" />
+            </cds:CdsUIShell>
+            <cds:CdsTheme x:Name="WallZone" Theme="G100" />
+        </cds:CdsDeck>
+        <cds:CdsNotificationsPanel x:Name="AlarmPanel" Title="Equipment alarms" HasDoNotDisturb="True"
+                                   TriggerElement="{x:Reference AlarmAction}" EmptyStateLabel="No new alarms" />
+        <cds:CdsModal x:Name="DispatchConfirm" Size="Sm" Heading="Dispatch crew" PrimaryButtonText="Dispatch" SecondaryButtonText="Cancel">
+            <cds:CdsText x:Name="DispatchSummary" />
+        </cds:CdsModal>
+        <cds:CdsSidePanel x:Name="Inspector" Title="Equipment inspector" IncludeOverlay="True" Size="Sm" />
+        <cds:CdsCreateTearsheet x:Name="Composer" Title="Publish shift handover" SubmitButtonText="Publish">
+            <cds:CdsCreateStep Title="Scope" FieldsetLegend="Report scope">
+                <VerticalStackLayout Spacing="12">
+                    <cds:CdsSelect x:Name="Scope" Label="Sites" />
+                    <cds:CdsSelect x:Name="Period" Label="Reporting period" />
+                </VerticalStackLayout>
+            </cds:CdsCreateStep>
+            <cds:CdsCreateStep Title="Operator notes" FieldsetLegend="Handover notes">
+                <cds:CdsTextArea x:Name="ReportNote" Label="Observations for the next shift" />
+            </cds:CdsCreateStep>
+            <cds:CdsCreateStep x:Name="PreviewStep" Title="Preview" FieldsetLegend="Publication preview">
+                <cds:CdsText x:Name="Preview" />
+            </cds:CdsCreateStep>
+        </cds:CdsCreateTearsheet>
+    </Grid>
+</ContentPage>
